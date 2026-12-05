@@ -1,5 +1,9 @@
 # dsh-brief-sidebar
 
+<p align="center" dir="auto">
+  <a href="https://dshfind.com/zh/plugins/drscrewdriver/dsh-brief-sidebar?ref=badge" rel="nofollow"><img src="https://raw.githubusercontent.com/drscrewdriver/dsh-brief-sidebar/HEAD/assets/dshfind-card.svg" alt="dshfind - dsh-brief-sidebar" data-canonical-src="https://dshfind.com/api/badge/drscrewdriver/dsh-brief-sidebar" style="max-width: 100%;"></a>
+</p>
+
 [简体中文](README.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Italiano](README.it.md) | [Русский](README.ru.md) | [Español](README.es.md) | [Português](README.pt.md)
 
 DSH web 插件（`dsh-better-sidebar` 消费方），仓库/包名 **`dsh-brief-sidebar`**（会话简报侧栏）。
