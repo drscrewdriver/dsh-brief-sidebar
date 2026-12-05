@@ -146,6 +146,40 @@ export function projectLedger(slots: FamilyHostSlots): readonly FamilyTabEntry[]
     .sort((a, b) => a.order - b.order)
 }
 
+/** 两份账本快照是否逐项相同（id / order / 已解析的 label）。 */
+function sameLedger(a: readonly FamilyTabEntry[], b: readonly FamilyTabEntry[]): boolean {
+  if (a.length !== b.length) return false
+  return a.every((row, index) => {
+    const other = b[index]
+    return row.id === other.id && row.order === other.order && row.label === other.label
+  })
+}
+
+/**
+ * 账本的宿主可观察面（注册面上的 `hooks.tabs`）。宿主把它绑成 useSyncExternalStore
+ * 快照源，所以 getSnapshot 必须守住 uSES 契约：**账本没变就返回同一个数组引用**。
+ *
+ * projectLedger 每次 map+sort 都产出新数组，直接当快照用会让 React 在每次提交后
+ * 判定「快照变了」→ 强制重渲 → 无限重渲（Maximum update depth exceeded）→
+ * 宿主渲染器捕获异常后把本节下架：导航行还在、点进去整页空白。
+ *
+ * 这里按内容比对：条目与文案都没变才沿用上次的引用。label 是函数，每次都重新解析，
+ * 语言切换后文案变了自然换新引用，不需要额外的失效通知。
+ * @param slots - 客户端槽门面。
+ * @returns 稳定快照的账本观察面。
+ */
+export function createTabLedger(slots: FamilyHostSlots): HostObservable<readonly FamilyTabEntry[]> {
+  let snapshot: readonly FamilyTabEntry[] | undefined
+  return {
+    getSnapshot: () => {
+      const next = projectLedger(slots)
+      if (snapshot === undefined || !sameLedger(snapshot, next)) snapshot = next
+      return snapshot
+    },
+    subscribe: listener => (slots.subscribe ? slots.subscribe(FAMILY_CHILD_KEY, listener) : () => undefined),
+  }
+}
+
 /**
  * 若到点仍无人声明子席位，则自己接管容器。
  * @param slots - 客户端槽门面。
@@ -166,10 +200,7 @@ export function claimFamilyHostIfOrphaned(
   const timer = setTimeout(() => {
     // 有人持有声明（我们的工厂被跑过）或账本已有卡 → 只做成员，不上位。
     if (isHeld()) return
-    const ledger: HostObservable<readonly FamilyTabEntry[]> = {
-      getSnapshot: () => projectLedger(slots),
-      subscribe: listener => (slots.subscribe ? slots.subscribe(FAMILY_CHILD_KEY, listener) : () => undefined),
-    }
+    const ledger = createTabLedger(slots)
     /** ≤0.1.5 壳没有 renderSlot：从账本条目现挂组件，失败一律 null。 */
     const renderContributor = (id: string): JSX.Element | null => {
       try {

@@ -44,6 +44,20 @@ export declare function FamilyHostSection(props: FamilyHostSectionProps): JSX.El
 /** 把账本条目投影成标题行：label 可能是函数，抛错退化成 id，绝不带崩整节。 */
 export declare function projectLedger(slots: FamilyHostSlots): readonly FamilyTabEntry[];
 /**
+ * 账本的宿主可观察面（注册面上的 `hooks.tabs`）。宿主把它绑成 useSyncExternalStore
+ * 快照源，所以 getSnapshot 必须守住 uSES 契约：**账本没变就返回同一个数组引用**。
+ *
+ * projectLedger 每次 map+sort 都产出新数组，直接当快照用会让 React 在每次提交后
+ * 判定「快照变了」→ 强制重渲 → 无限重渲（Maximum update depth exceeded）→
+ * 宿主渲染器捕获异常后把本节下架：导航行还在、点进去整页空白。
+ *
+ * 这里按内容比对：条目与文案都没变才沿用上次的引用。label 是函数，每次都重新解析，
+ * 语言切换后文案变了自然换新引用，不需要额外的失效通知。
+ * @param slots - 客户端槽门面。
+ * @returns 稳定快照的账本观察面。
+ */
+export declare function createTabLedger(slots: FamilyHostSlots): HostObservable<readonly FamilyTabEntry[]>;
+/**
  * 若到点仍无人声明子席位，则自己接管容器。
  * @param slots - 客户端槽门面。
  * @param isHeld - 探针：本插件的 tab 工厂是否已被执行（= 有人声明了子席位）。
