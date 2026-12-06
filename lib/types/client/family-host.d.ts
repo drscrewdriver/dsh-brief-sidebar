@@ -44,6 +44,16 @@ export declare function FamilyHostSection(props: FamilyHostSectionProps): JSX.El
 /** 把账本条目投影成标题行：label 可能是函数，抛错退化成 id，绝不带崩整节。 */
 export declare function projectLedger(slots: FamilyHostSlots): readonly FamilyTabEntry[];
 /**
+ * 账本快照源：按内容比对沿用上次数组引用。
+ *
+ * 为什么必须：宿主把 hooks.tabs 绑成 `useSyncExternalStore` 的快照源，uSES 要求
+ * 「数据未变就返回同一引用」；每次 `map+sort` 产出新数组会让 uSES 判定 store 变了
+ * → 强制重渲 → 再取快照又是新数组 → 无限提交 → 该 settings.section 被下架成空白页。
+ * label 是函数、每次调用才求值，所以缓存按内容比对而非按 slots 事件失效：
+ * 语言切换 / 条目增删 / order 变化都会得到新引用。
+ */
+export declare function createTabLedger(slots: FamilyHostSlots): HostObservable<readonly FamilyTabEntry[]>;
+/**
  * 若到点仍无人声明子席位，则自己接管容器。
  * @param slots - 客户端槽门面。
  * @param isHeld - 探针：本插件的 tab 工厂是否已被执行（= 有人声明了子席位）。
