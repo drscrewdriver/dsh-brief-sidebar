@@ -9,7 +9,8 @@
  *    不允许出现「不带 children 的第二次尝试」。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createElement } from 'react'
+import { act, createElement, useSyncExternalStore } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   FAMILY_CLAIM_DELAY_MS,
@@ -18,7 +19,7 @@ import {
   claimFamilyHostIfOrphaned,
   projectLedger,
 } from '../src/client/family-host'
-import type { FamilyHostSlots } from '../src/client/family-host'
+import type { FamilyHostSlots, FamilyTabEntry } from '../src/client/family-host'
 
 const CHILD = 'dsh-family.tab'
 
@@ -175,5 +176,110 @@ describe('family host own-tab inline (orphan takeover mounts own card)', () => {
     expect((html.match(/OWN-CARD/g) || []).length).toBe(1)
     expect(slotCalls).not.toContain('brief-sidebar')
     expect(slotCalls).toContain('other')
+  })
+})
+
+// 宿主把 hooks.tabs 交给 `useSyncExternalStoreWithSelector`。uSES 的硬契约是「数据未变
+// 必须返回同一引用」：旧实现每次 getSnapshot 都 map+sort 出新数组 → uSES 判定 store 变了
+// → 强制重渲 → 再取快照又是新数组 → `Maximum update depth exceeded` → 宿主把该
+// settings.section 下架，导航行残留成空白页。这四条钉住修复。
+describe('family host ledger snapshot (uSES contract)', () => {
+  interface TabsFace {
+    getSnapshot: () => readonly FamilyTabEntry[]
+    subscribe: (listener: () => void) => () => void
+  }
+
+  /** 走真实接管路径取注册面上的 hooks.tabs —— 而不是直接 new 一个账本。 */
+  function claimedTabs(entries: () => unknown[]): TabsFace {
+    const registered: { options: Record<string, unknown> }[] = []
+    const slots: FamilyHostSlots = {
+      inject: () => undefined,
+      register: (opts) => {
+        registered.push({ options: opts })
+        return () => undefined
+      },
+      entries: () => entries() as never,
+      subscribe: () => () => undefined,
+    }
+    claimFamilyHostIfOrphaned(slots, () => false, () => 'x', '[test]')
+    vi.advanceTimersByTime(FAMILY_CLAIM_DELAY_MS + 10)
+    expect(registered).toHaveLength(1)
+    const face = (registered[0]!.options['inject'] as () => Record<string, unknown>)()
+    return (face['hooks'] as { tabs: TabsFace }).tabs
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT
+  })
+
+  it('returns the same array reference while the ledger content is unchanged', () => {
+    const tabs = claimedTabs(() => [{ options: { id: 'a', order: 10, label: '甲' } }])
+    const first = tabs.getSnapshot()
+    expect(tabs.getSnapshot()).toBe(first)
+    // 内容相同的另一次求值（entries 每次都吐出新的对象数组）也必须沿用旧引用。
+    expect(tabs.getSnapshot()).toBe(first)
+  })
+
+  it('replaces the reference only when the content actually changes', () => {
+    let entries: unknown[] = [{ options: { id: 'a', order: 10, label: '甲' } }]
+    const tabs = claimedTabs(() => entries)
+    const before = tabs.getSnapshot()
+    expect(tabs.getSnapshot()).toBe(before)
+
+    entries = [{ options: { id: 'a', order: 10, label: '甲' } }, { options: { id: 'b', order: 20, label: '乙' } }]
+    const grown = tabs.getSnapshot()
+    expect(grown).not.toBe(before)
+    expect(grown.map(entry => entry.id)).toEqual(['a', 'b'])
+
+    // order 变化同样算内容变化（否则重排不会重渲）。
+    entries = [{ options: { id: 'a', order: 30, label: '甲' } }, { options: { id: 'b', order: 20, label: '乙' } }]
+    const reordered = tabs.getSnapshot()
+    expect(reordered).not.toBe(grown)
+    expect(reordered.map(entry => entry.id)).toEqual(['b', 'a'])
+  })
+
+  it('re-resolves function labels on every snapshot, so a locale switch yields a new reference', () => {
+    let title = '甲'
+    const tabs = claimedTabs(() => [{ options: { id: 'a', order: 10, label: () => title } }])
+    const first = tabs.getSnapshot()
+    expect(first[0]!.label).toBe('甲')
+
+    title = '甲(A)'
+    const second = tabs.getSnapshot()
+    expect(second).not.toBe(first)
+    expect(second[0]!.label).toBe('甲(A)')
+  })
+
+  it('mounts against real useSyncExternalStore without thrashing (regression: section dropped blank)', () => {
+    const tabs = claimedTabs(() => [{ options: { id: 'a', order: 10, label: '甲' } }])
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+    const container = document.createElement('div')
+    let renders = 0
+    function Probe() {
+      const value = useSyncExternalStore(listener => tabs.subscribe(listener), () => tabs.getSnapshot())
+      renders += 1
+      return createElement('span', null, value.map(entry => entry.label).join(','))
+    }
+
+    // 旧实现下这次 act 直接抛 `Maximum update depth exceeded`：React 在提交阶段反复
+    // 判定 store 变了，正是宿主渲染器捕获后下架整节的现场。
+    const root = createRoot(container)
+    act(() => { root.render(createElement(Probe)) })
+    expect(container.textContent).toBe('甲')
+
+    act(() => { root.render(createElement(Probe)) })
+    expect(container.textContent).toBe('甲')
+    // 守卫：不重渲即稳定（旧实现的循环会让这个数字爆掉或直接抛错）。
+    expect(renders).toBeLessThanOrEqual(4)
+
+    act(() => { root.unmount() })
   })
 })

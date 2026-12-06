@@ -146,6 +146,37 @@ export function projectLedger(slots: FamilyHostSlots): readonly FamilyTabEntry[]
     .sort((a, b) => a.order - b.order)
 }
 
+/** 账本内容比对：id/order/已解析 label 全等才算未变。 */
+function sameLedger(a: readonly FamilyTabEntry[], b: readonly FamilyTabEntry[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  return a.every((entry, index) => {
+    const other = b[index]!
+    return entry.id === other.id && entry.order === other.order && entry.label === other.label
+  })
+}
+
+/**
+ * 账本快照源：按内容比对沿用上次数组引用。
+ *
+ * 为什么必须：宿主把 hooks.tabs 绑成 `useSyncExternalStore` 的快照源，uSES 要求
+ * 「数据未变就返回同一引用」；每次 `map+sort` 产出新数组会让 uSES 判定 store 变了
+ * → 强制重渲 → 再取快照又是新数组 → 无限提交 → 该 settings.section 被下架成空白页。
+ * label 是函数、每次调用才求值，所以缓存按内容比对而非按 slots 事件失效：
+ * 语言切换 / 条目增删 / order 变化都会得到新引用。
+ */
+export function createTabLedger(slots: FamilyHostSlots): HostObservable<readonly FamilyTabEntry[]> {
+  let snapshot: readonly FamilyTabEntry[] | undefined
+  return {
+    getSnapshot: () => {
+      const next = projectLedger(slots)
+      if (snapshot === undefined || !sameLedger(snapshot, next)) snapshot = next
+      return snapshot
+    },
+    subscribe: listener => (slots.subscribe ? slots.subscribe(FAMILY_CHILD_KEY, listener) : () => undefined),
+  }
+}
+
 /**
  * 若到点仍无人声明子席位，则自己接管容器。
  * @param slots - 客户端槽门面。
@@ -166,10 +197,7 @@ export function claimFamilyHostIfOrphaned(
   const timer = setTimeout(() => {
     // 有人持有声明（我们的工厂被跑过）或账本已有卡 → 只做成员，不上位。
     if (isHeld()) return
-    const ledger: HostObservable<readonly FamilyTabEntry[]> = {
-      getSnapshot: () => projectLedger(slots),
-      subscribe: listener => (slots.subscribe ? slots.subscribe(FAMILY_CHILD_KEY, listener) : () => undefined),
-    }
+    const ledger = createTabLedger(slots)
     /** ≤0.1.5 壳没有 renderSlot：从账本条目现挂组件，失败一律 null。 */
     const renderContributor = (id: string): JSX.Element | null => {
       try {
