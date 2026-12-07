@@ -96,7 +96,9 @@
     "clean": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\"",
     "prepublishOnly": "npm run build",
     "release:015": "npm publish --tag dsh-0.1.5",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "check:version": "node scripts/star-version.mjs --check",
+    "prebuild": "node scripts/star-version.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
