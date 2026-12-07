@@ -1,5 +1,9 @@
 # Changelog — dsh-brief-sidebar
 
+## 0.9.33-rc.2 (2026-12-07)
+
+**预发布：版本字面量门禁落地 —— `src/client/star-row-copy.ts` 的 STAR_VERSION 页脚此前停在 0.9.32，与 package.json 漂移；本次同步并纳入集中门禁 `_tools/star-row/version-guard.mjs`（`--check` 全绿才准发）。**
+
 ## 0.9.28 (2026-11-26)
 
 **设置卡底栏 Star 快车道：★ 直接打开仓库页（不再只静默收起），隐藏独立成 ×。**
