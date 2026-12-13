@@ -138,11 +138,12 @@ describe('manifest', () => {
     }
     expect(engines.dsh).toBeTruthy()
     // 现行契约是一条范围（peer 双清单后 sync-hosts 不再全量枚举 rc）：
-    // 下限 = 第一个可承载本插件 client 的 locale rc，上限 = 0.3.0 之前。
+    // 下限 = 第一个可承载本插件 client 的 locale rc，上限 = 0.4.0 之前
+    // （0.3.0-rc.1 已实测可装载，故上界抬到 <0.4.0-0）。
     // 旧的 "20 段 ||" 断言是枚举时代的遗留，已与 manifest 脱钩。
     const range = engines.dsh ?? ''
     expect(range).toMatch(/>=\d+\.\d+\.\d+(?:-rc\.\d+)?/)
-    expect(range).toContain('<0.3.0')
+    expect(range).toContain('<0.4.0')
   })
 })
 
