@@ -22,8 +22,15 @@ import { applySkillUsageEvent, CAPS as SKILL_CAPS, initSkillUsageState } from '.
 import type { SkillUsageState } from './skill-usage-fold'
 import { applySearchRefEvent, CAPS as SEARCH_CAPS, initSearchRefState } from './search-ref-fold'
 import type { SearchRefState } from './search-ref-fold'
-import { DELIVERABLES_KEY, SEARCH_REFS_KEY, SKILL_USAGE_KEY } from './keys'
-import type { DeliverablesView, SearchRefView, SkillUsageView } from './keys'
+import { applyPlanFilesEvent, CAPS as PLAN_CAPS, initPlanFilesState } from './plan-files-fold'
+import type { PlanFilesState } from './plan-files-fold'
+import {
+  DELIVERABLES_KEY,
+  PLAN_FILES_KEY,
+  SEARCH_REFS_KEY,
+  SKILL_USAGE_KEY,
+} from './keys'
+import type { DeliverablesView, PlanFilesView, SearchRefView, SkillUsageView } from './keys'
 
 /**
  * Structural view of the registry this plugin needs. Declared locally on
@@ -35,11 +42,22 @@ interface ProjectionRegistryLike {
   register<S, V>(definition: {
     key: string
     stateSchema: { parse(value: unknown): unknown }
-    init(): S
+    /**
+     * The host hands the session header (and the fork-inherited prefix length).
+     * Most units ignore both — a unit whose vocabulary is anchored to the
+     * workspace (the plan files) reads `header.cwd`.
+     */
+    init(header: SessionHeaderLike, inheritedEventCount?: number): S
     apply(state: S, event: { type: string; data: unknown }): S
     wire: { viewSchema: { parse(value: unknown): unknown }; view(state: S): V }
     stateVersion: number
   }): () => void
+}
+
+/** The slice of the host's immutable session header a projection may read. */
+interface SessionHeaderLike {
+  /** The workspace the session was started in; absent for headerless sessions. */
+  readonly cwd?: string
 }
 
 /** Zod schema of the fold state — validates persisted states before replay. */
@@ -262,8 +280,7 @@ function searchView(state: SearchRefState): SearchRefView {
  *
  * @param ctx - the host context the plugin's `apply` receives.
  */
-export function registerSearchRefProjection(ctx: Context): void {
-  ctx.inject(['sessionProjections'], (injected) => {
+export function registerSearchRefProjection(ctx: Context): void {  ctx.inject(['sessionProjections'], (injected) => {
     const registry = (injected as unknown as { sessionProjections?: ProjectionRegistryLike })
       .sessionProjections
     if (registry === undefined || typeof registry.register !== 'function') return
@@ -287,6 +304,85 @@ export function registerSearchRefProjection(ctx: Context): void {
       // 3 = the PTC channel: `tool/ptc-dispatch` searches (query + meta.sources)
       // now fold. Old checkpoints lack both for PTC sessions; discard and re-fold.
       stateVersion: 3,
+    })
+  })
+}
+
+/** Zod schema of the plan-files fold state. */
+const planStateSchema = z.object({
+  cwd: z.string(),
+  turn: z.number(),
+  calls: z.record(z.string(), z.object({
+    turn: z.number(),
+    path: z.string().nullable(),
+    write: z.boolean(),
+  })),
+  files: z.array(z.object({
+    path: z.string(),
+    slug: z.string(),
+    file: z.string(),
+    reads: z.number(),
+    writes: z.number(),
+    lastTurn: z.number(),
+  })),
+  total: z.number(),
+  planSlug: z.string(),
+  binding: z.object({ commandId: z.string(), slug: z.string() }).nullable(),
+})
+
+/** Zod schema of the plan-files wire view. */
+const planViewSchema = z.object({
+  files: z.array(z.object({
+    path: z.string(),
+    slug: z.string(),
+    file: z.string(),
+    reads: z.number(),
+    writes: z.number(),
+    lastTurn: z.number(),
+  })),
+  total: z.number(),
+  planSlug: z.string(),
+})
+
+/** Same reference-stability memo as above, for the plan-files unit. */
+const planViewMemo = new WeakMap<PlanFilesState, PlanFilesView>()
+
+/** State → wire view, reference-stable across unchanged states. */
+function planView(state: PlanFilesState): PlanFilesView {
+  const memoized = planViewMemo.get(state)
+  if (memoized !== undefined) return memoized
+  const next: PlanFilesView = {
+    files: state.files.slice(0, PLAN_CAPS.files),
+    total: state.total,
+    planSlug: state.planSlug,
+  }
+  planViewMemo.set(state, next)
+  return next
+}
+
+/**
+ * Register the plan-files projection as an optional contribution.
+ *
+ * The unit is seeded from the session header's `cwd`, because a plan's
+ * directory is only meaningful relative to the workspace it was written under;
+ * a header without one leaves `cwd` empty (the section then simply has no
+ * directory to resolve, which is capability absence at the route, not a crash).
+ *
+ * @param ctx - the host context the plugin's `apply` receives.
+ */
+export function registerPlanFilesProjection(ctx: Context): void {
+  ctx.inject(['sessionProjections'], (injected) => {
+    const registry = (injected as unknown as { sessionProjections?: ProjectionRegistryLike })
+      .sessionProjections
+    if (registry === undefined || typeof registry.register !== 'function') return
+    registry.register({
+      key: PLAN_FILES_KEY,
+      stateSchema: planStateSchema,
+      init: (header: { cwd?: string } | undefined) => initPlanFilesState(header?.cwd ?? ''),
+      apply: applyPlanFilesEvent,
+      wire: { viewSchema: planViewSchema, view: planView },
+      // 1 = the first shape; there is nothing older to migrate.
+      stateVersion: 1,
     })
   })
 }

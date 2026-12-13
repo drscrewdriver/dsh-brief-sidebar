@@ -22,9 +22,17 @@ export declare const zh: {
     'tab.title': string;
     'tab.desc': string;
     'section.progress': string;
+    'progress.tabTodos': string;
+    'progress.tabPlans': string;
+    'plans.empty': string;
+    'plans.emptyHint': string;
+    'plans.readTag': string;
+    'plans.currentTag': string;
     'section.deliverables': string;
     'board.empty': string;
     'board.emptyHint': string;
+    'board.moreCompleted': string;
+    'board.collapseCompleted': string;
     'board.unavailable': string;
     'board.unavailableHint': string;
     'status.pending': string;
@@ -34,6 +42,7 @@ export declare const zh: {
     'deliverables.emptyHint': string;
     'deliverables.history': string;
     'deliverables.historyMore': string;
+    'deliverables.collapse': string;
     'deliverables.currentTurn': string;
     'deliverables.historyCapped': string;
     'deliverable.codeplanTag': string;

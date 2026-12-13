@@ -58,6 +58,17 @@ interface NativeTabRegistryLike {
 
 export type { NativeTabRegistryLike }
 
+/** What one native-seat attempt produced. */
+export interface NativeBoardTabHandle {
+  /** True only when BOTH stages (type + body) actually registered. */
+  readonly registered: boolean
+  /** Release the seat then the type; a no-op when nothing registered. */
+  dispose(): void
+}
+
+/** A disposer for an attempt that registered nothing. */
+const NOTHING = (): void => {}
+
 /** The keyed seat a tab type registers its body under. */
 const PANE_TAB_SEAT = 'sidebar.right.pane.tab'
 
@@ -92,17 +103,19 @@ export function nativeSidebarAvailable(ctx: CtxProbe): boolean {
  * @param ctx - the client root context (for the declared `slots` service).
  * @param registry - the host tab-type registry from the injected scope.
  * @param deps - the stable ids and the translator from `apply`.
- * @returns a disposer that unregisters the seat first, then the type (the
- *   registry refuses opens for a type whose body is already gone).
+ * @returns `{ registered, dispose }` — `registered: false` means the host had
+ *   no usable seat, so the caller must NOT claim this surface. `dispose`
+ *   unregisters the seat first, then the type (the registry refuses opens for
+ *   a type whose body is already gone).
  */
 export function registerNativeBoardTab(
   ctx: CtxProbe,
   registry: NativeTabRegistryLike | undefined,
   deps: { id: string; kind: string; order: number; t: (key: string) => string },
-): () => void {
+): NativeBoardTabHandle {
   const slots = ctx.get('slots') as SlotsLike | undefined
   if (registry === undefined || typeof registry.register !== 'function' || slots === undefined) {
-    return (): void => {}
+    return { registered: false, dispose: NOTHING }
   }
 
   // Stage 1: the type. Page kind — opened from the guide capsule by `kind`.
@@ -139,11 +152,14 @@ export function registerNativeBoardTab(
     ),
   )
 
-  return (): void => {
-    try {
-      disposeSeat()
-    } finally {
-      disposeType()
-    }
+  return {
+    registered: true,
+    dispose: (): void => {
+      try {
+        disposeSeat()
+      } finally {
+        disposeType()
+      }
+    },
   }
 }

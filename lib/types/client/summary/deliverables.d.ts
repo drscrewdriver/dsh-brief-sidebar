@@ -23,7 +23,15 @@ import type { DeliverablesView } from '../../projection/keys';
  * @returns the validated view, or `undefined` when the capability is absent.
  */
 export declare function readDeliverables(value: unknown): DeliverablesView | undefined;
-/** Whether a produced path is a codeplan artifact. */
+/**
+ * Whether a produced path is a codeplan artifact.
+ *
+ * The classification itself lives in `src/plan-path.ts` so the host fold and
+ * this client read side cannot drift; only the export name is historical.
+ *
+ * @param path - a produced path; need not exist.
+ * @returns true when the normalized path contains the plans segment.
+ */
 export declare function isCodeplanPath(path: string): boolean;
 /**
  * Split a codeplan path into its task name and file name.

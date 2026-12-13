@@ -18,7 +18,7 @@
  * Colours come from `--dsw-alias-*` tokens only (skin contract).
  */
 import { createElement } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useProjectionValue } from '../use-projection'
 import type { CtxProbe } from '../use-projection'
@@ -49,6 +49,15 @@ const SECTION_STYLE: CSSProperties = {
  * produced files", not to be the full history.
  */
 const HISTORY_PREVIEW = 5
+
+/**
+ * How many current-turn rows a busy turn shows before the tail folds away.
+ *
+ * A turn that touches a dozen files would otherwise push the earlier-change
+ * group off screen; five keeps the newest rows in view (they are the ones a
+ * reader is still checking) and leaves the rest one click away.
+ */
+const CURRENT_PREVIEW = 5
 
 const HEADER_STYLE: CSSProperties = {
   padding: '10px 12px 0',
@@ -157,8 +166,14 @@ export function DeliverablesSection(props: DeliverablesSectionProps): ReactNode 
   // empty to populated mid-session, and a plain `useState(defaultOpen)` would
   // freeze whichever state the first render happened to see.
   const [historyOverride, setHistoryOverride] = useState<boolean | undefined>(undefined)
+  // The current-turn fold is per-turn: a new turn publishes a new `latest`
+  // bucket, and carrying "I opened the tail" across it would hide the new
+  // turn's files behind a state the reader cannot see themselves in.
+  const [currentExpanded, setCurrentExpanded] = useState(false)
 
   const view = readDeliverables(useProjectionValue(ctx, scope?.sessionId, DELIVERABLES_KEY))
+  const latestTurn = view?.latest?.turn
+  useEffect(() => { setCurrentExpanded(false) }, [latestTurn])
 
   // Capability absent — the optional unit never registered. Hide, don't nag.
   if (view === undefined) return null
@@ -169,6 +184,11 @@ export function DeliverablesSection(props: DeliverablesSectionProps): ReactNode 
 
   const latestPaths = view.latest?.paths ?? []
   const history = historyPaths(view.sessionPaths, latestPaths)
+
+  // The current-turn group is published newest-first, so the head of the list
+  // is the most recent work; the preview keeps exactly that head.
+  const shownLatest = currentExpanded ? latestPaths : latestPaths.slice(0, CURRENT_PREVIEW)
+  const hiddenLatest = latestPaths.length - shownLatest.length
 
   // No current-turn rows means this is a reload of a finished turn: show the
   // earlier changes instead of an apparently empty section.
@@ -217,8 +237,17 @@ export function DeliverablesSection(props: DeliverablesSectionProps): ReactNode 
     latestPaths.length > 0 && createElement(
       'ul',
       { style: LIST_STYLE },
-      latestPaths.map(path => createElement(PathRow, { key: path, path, t, open })),
+      shownLatest.map(path => createElement(PathRow, { key: path, path, t, open })),
     ),
+    // 本回合条目多时尾部收进折叠行：组标题仍报全量条数，折叠行只说被收起了多少。
+    (hiddenLatest > 0 || currentExpanded) && createElement(FoldToggle, {
+      label: currentExpanded
+        ? t('deliverables.collapse')
+        : expandCount(t('deliverables.historyMore'), hiddenLatest),
+      open: currentExpanded,
+      marker: 'deliverables-current-more',
+      onToggle: () => { setCurrentExpanded(!currentExpanded) },
+    }),
     history.length > 0 && createElement(FoldToggle, {
       label: expandCount(t('deliverables.history'), history.length),
       open: historyOpen,

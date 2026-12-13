@@ -47,7 +47,7 @@ import type { ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { BetterSidebarService, TabComponentProps } from 'dsh-better-sidebar/client/service'
 import { registerNativeBoardTab } from './native-sidebar'
-import type { NativeTabRegistryLike } from './native-sidebar'
+import type { NativeBoardTabHandle, NativeTabRegistryLike } from './native-sidebar'
 import { setOpenTab } from './memory-tab'
 import { ECHO_VIEWER_TAB } from './memory-tab'
 import { EchoViewer } from './echo-viewer/echo-viewer'
@@ -117,18 +117,26 @@ const NOOP = (): void => {}
 /** Console prefix for the environment probe and registration attribution. */
 const LOG = '[dsh-brief-sidebar]'
 
+/** One registration attempt: whether it took, and how to undo it. */
+interface Attempt {
+  readonly ok: boolean
+  readonly dispose: () => void
+}
+
 /**
- * Run a registration thunk, attributing a thrown failure to the console
- * instead of the cordis effect void (a bare throw inside `ctx.effect` leaves
- * the field reader with an empty sidebar and no clue which arm died).
+ * Run a registration thunk, reporting success SEPARATELY from a failure the
+ * console explains. The distinction is the whole point: a surface is only
+ * claimed after it accepted the registration, so a throwing `registerTab`
+ * leaves the next arm free to seat the tab instead of leaving the plugin with
+ * a surface that draws nothing.
  */
-function guarded(label: string, run: () => (() => void) | undefined | void): () => void {
+function attempt(label: string, run: () => (() => void) | undefined | void): Attempt {
   try {
     const dispose = run()
-    return typeof dispose === 'function' ? (dispose as () => void) : NOOP
+    return { ok: true, dispose: typeof dispose === 'function' ? (dispose as () => void) : NOOP }
   } catch (error) {
     console.error(`${LOG} ${label} failed`, error)
-    return NOOP
+    return { ok: false, dispose: NOOP }
   }
 }
 
@@ -184,24 +192,19 @@ export function apply(ctx: Context): void {
     ctx.effect(() => registerTodoDockShadow(ctx) ?? NOOP, 'dsh-brief-sidebar: dock shadow')
   }
 
-  const registerOnBar = (bar: BetterSidebarService): void => {
-    if (surface === 'bar') return
-    if (surface === 'native') {
-      const release = nativeDisposer
-      nativeDisposer = undefined
-      try {
-        release?.()
-      } catch { /* a half-torn-down native seat must not block the handover */ }
-      console.info(`${LOG} surface=bar (handed over from native)`)
-    } else {
-      console.info(`${LOG} surface=bar`)
+  /**
+   * Seat the board on better-sidebar. Returns whether the bar ACCEPTED it —
+   * a throw (or a missing method) leaves `surface` untouched so the native arm
+   * can still take over instead of the plugin believing it has a sidebar.
+   */
+  const registerOnBar = (bar: BetterSidebarService): boolean => {
+    if (surface === 'bar') return true
+    if (typeof (bar as unknown as { registerTab?: unknown }).registerTab !== 'function') {
+      console.error(`${LOG} better-sidebar has no registerTab; surface stays ${surface}`)
+      return false
     }
-    surface = 'bar'
-    shadowDock()
-    ctx.effect(
-      () =>
-        guarded('registerTab', () =>
-          bar.registerTab({
+    const registration = attempt('registerTab', () =>
+      bar.registerTab({
         id: TAB_ID,
         title: () => t('tab.title'),
         description: () => t('tab.desc'),
@@ -227,26 +230,63 @@ export function apply(ctx: Context): void {
             scope: props.scope,
             visible: props.visible,
           }),
-          }),
-        ),
-    'dsh-brief-sidebar: tab',
-  )
+      }),
+    )
+    if (!registration.ok) {
+      console.error(`${LOG} better-sidebar rejected registerTab; surface stays ${surface}`)
+      return false
+    }
+    if (surface === 'native') {
+      const release = nativeDisposer
+      nativeDisposer = undefined
+      try {
+        release?.()
+      } catch { /* a half-torn-down native seat must not block the handover */ }
+      console.info(`${LOG} surface=bar (handed over from native)`)
+    } else {
+      console.info(`${LOG} surface=bar`)
+    }
+    surface = 'bar'
+    shadowDock()
+    // The disposer rides the effect so unload revokes the seat like it always did.
+    ctx.effect(() => registration.dispose, 'dsh-brief-sidebar: tab')
+    return true
   }
 
+  /**
+   * Seat the board on the host's own sidebar. Only a registration that
+   * ACTUALLY took claims the surface; a host without the services (or one that
+   * rejects the definition) leaves `surface` at 'none' — the plugin then stays
+   * sidebar-inert and the official panel keeps rendering, which is the ≤0.1.2
+   * behaviour we want rather than an entry that opens nothing.
+   */
   const registerOnNative = (registry: NativeTabRegistryLike | undefined): void => {
     if (surface !== 'none') return
+    const handle = attemptNative(registry)
+    if (!handle.registered) {
+      console.error(`${LOG} native right-sidebar seat unavailable; plugin stays inert`)
+      return
+    }
+    nativeDisposer = handle.dispose
     surface = 'native'
     console.info(`${LOG} surface=native`)
     shadowDock()
     ctx.effect(
-      () => {
-        nativeDisposer = guarded('native tab', () => registerNativeBoardTab(ctx, registry, { id: TAB_ID, kind: TAB_KIND, order: TAB_ORDER, t }))
-        return () => {
-          nativeDisposer = undefined
-        }
+      () => () => {
+        nativeDisposer = undefined
       },
       'dsh-brief-sidebar: native tab',
     )
+  }
+
+  /** One native attempt, never throwing (the two-stage call can throw). */
+  function attemptNative(registry: NativeTabRegistryLike | undefined): NativeBoardTabHandle {
+    try {
+      return registerNativeBoardTab(ctx, registry, { id: TAB_ID, kind: TAB_KIND, order: TAB_ORDER, t })
+    } catch (error) {
+      console.error(`${LOG} native tab failed`, error)
+      return { registered: false, dispose: NOOP }
+    }
   }
 
   /** Register the memory detail viewer tab (hidden, opened via openMemoryTab). */
@@ -295,16 +335,34 @@ export function apply(ctx: Context): void {
   } catch {
     bar = undefined
   }
+  /** Wire the bar's extra tabs and its open channel; each arm may fail alone. */
+  const adoptBar = (service: BetterSidebarService): void => {
+    // 1) the board itself; a rejection here must NOT claim the surface.
+    registerOnBar(service)
+    try {
+      setOpenTab((seed) => service.openTab(seed))
+    } catch (error) {
+      console.error(`${LOG} openTab wiring failed`, error)
+    }
+    try {
+      registerMemoryTab(service)
+    } catch (error) {
+      console.error(`${LOG} memory tab failed`, error)
+    }
+    try {
+      registerEchoTab(service)
+    } catch (error) {
+      console.error(`${LOG} echo tab failed`, error)
+    }
+  }
+
   if (bar !== undefined) {
-    registerOnBar(bar)
-    setOpenTab((seed) => bar!.openTab(seed))
-    registerMemoryTab(bar)
-    registerEchoTab(bar)
+    adoptBar(bar)
   } else {
     ;(ctx as unknown as {
       inject: (deps: string[], cb: (scope: { betterSidebar?: BetterSidebarService }) => void) => void
     }).inject(['betterSidebar'], (scope) => {
-      if (scope.betterSidebar !== undefined) { registerOnBar(scope.betterSidebar); setOpenTab((seed) => scope.betterSidebar!.openTab(seed)); registerMemoryTab(scope.betterSidebar); registerEchoTab(scope.betterSidebar) }
+      if (scope.betterSidebar !== undefined) adoptBar(scope.betterSidebar)
     })
   }
 

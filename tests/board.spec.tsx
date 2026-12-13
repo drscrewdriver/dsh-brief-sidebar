@@ -17,13 +17,14 @@
  * DOM test harness or a second React renderer.
  */
 import { describe, expect, it } from 'vitest'
-import { createElement } from 'react'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Context } from '@deepseek-ai/cordis'
 import { SummaryTab } from '../src/client/SummaryTab'
 import { TodoSection } from '../src/client/TodoBoardTab'
 import { DeliverablesSection } from '../src/client/summary/DeliverablesSection'
-import { zh } from '../src/client/locales'
+import { expandCount, zh } from '../src/client/locales'
 import type { TodoItem } from '../src/client/brief/board'
 
 /** A translate stub backed by the REAL shipped dictionary. */
@@ -254,6 +255,108 @@ describe('deliverables section three-state', () => {
     )
     expect(markup).not.toContain('<button')
     expect(markup).toContain('report.html')
+  })
+})
+
+describe('TodoSection completed fold', () => {
+  /** Six finished entries: one more than the preview keeps. */
+  const MANY: readonly TodoItem[] = [
+    { content: 'done-1', status: 'completed' },
+    { content: 'done-2', status: 'completed' },
+    { content: 'done-3', status: 'completed' },
+    { content: 'done-4', status: 'completed' },
+    { content: 'done-5', status: 'completed' },
+    { content: 'done-6', status: 'completed' },
+    { content: 'todo-a', status: 'pending' },
+    { content: 'todo-b', status: 'in_progress' },
+  ]
+
+  /** Mount the section and return the host element plus its unmount hook. */
+  function mount(value: unknown, sessionId = SESSION): { host: HTMLElement; root: Root } {
+    const host = document.createElement('div')
+    document.body.append(host)
+    let root: Root | undefined
+    act(() => {
+      root = createRoot(host)
+      root.render(createElement(TodoSection, { t, ctx: ctxWithTodos(value), scope: { sessionId } }))
+    })
+    return { host, root: root as Root }
+  }
+
+  it('keeps the finished tail and hides the earliest completed rows', () => {
+    const { host, root } = mount(MANY)
+    try {
+      expect(host.querySelectorAll('li')).toHaveLength(7)
+      // The oldest finished row is the one folded away; the rest stay in order.
+      expect(host.textContent).not.toContain('done-1')
+      for (const name of ['done-2', 'done-3', 'done-4', 'done-5', 'done-6', 'todo-a', 'todo-b']) {
+        expect(host.textContent).toContain(name)
+      }
+      expect(host.textContent).toContain(expandCount(zh['board.moreCompleted'], 1))
+    } finally {
+      act(() => { root.unmount() })
+      host.remove()
+    }
+  })
+
+  it('reveals every row when the toggle is opened, and folds it back', () => {
+    const { host, root } = mount(MANY)
+    try {
+      const toggle = () => host.querySelector('[data-dsh-brief-sidebar="board-completed-toggle"]')
+      act(() => { toggle()?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+      expect(host.querySelectorAll('li')).toHaveLength(8)
+      expect(host.textContent).toContain('done-1')
+      expect(host.textContent).toContain(expandCount(zh['board.collapseCompleted'], 6))
+      act(() => { toggle()?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+      expect(host.querySelectorAll('li')).toHaveLength(7)
+    } finally {
+      act(() => { root.unmount() })
+      host.remove()
+    }
+  })
+
+  it('keeps the counts and the progress line over the whole list', () => {
+    const { host, root } = mount(MANY)
+    try {
+      // Folding is a display concern only: 6 of 8 stay counted.
+      expect(host.textContent).toContain('已完成 6/8')
+    } finally {
+      act(() => { root.unmount() })
+      host.remove()
+    }
+  })
+
+  it('offers no toggle when nothing is finished', () => {
+    const { host, root } = mount([{ content: 'only pending', status: 'pending' }])
+    try {
+      expect(host.querySelector('[data-dsh-brief-sidebar="board-completed-toggle"]')).toBeNull()
+    } finally {
+      act(() => { root.unmount() })
+      host.remove()
+    }
+  })
+
+  it('resets the fold when the session changes', () => {
+    const { host, root } = mount(MANY)
+    try {
+      act(() => {
+        host.querySelector<HTMLButtonElement>('[data-dsh-brief-sidebar="board-completed-toggle"]')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      })
+      expect(host.querySelectorAll('li')).toHaveLength(8)
+      // Another session: the projection is absent there, then back to the first.
+      act(() => {
+        root.render(createElement(TodoSection, { t, ctx: ctxWithTodos(MANY), scope: { sessionId: 'other' } }))
+      })
+      act(() => {
+        root.render(createElement(TodoSection, { t, ctx: ctxWithTodos(MANY), scope: { sessionId: SESSION } }))
+      })
+      // Expanded state did not travel across the session switch.
+      expect(host.querySelectorAll('li')).toHaveLength(7)
+    } finally {
+      act(() => { root.unmount() })
+      host.remove()
+    }
   })
 })
 

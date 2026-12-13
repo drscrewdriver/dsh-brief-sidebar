@@ -16,9 +16,11 @@
  * unwinds seat-then-type even when the seat disposal throws.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { nativeSidebarAvailable, registerNativeBoardTab } from '../src/client/native-sidebar'
 import type { NativeTabRegistryLike } from '../src/client/native-sidebar'
+import { apply } from '../src/client/index'
 
 /** Build a context serving exactly the named subset of host services. */
 function ctxWithServices(services: Record<string, unknown>): Context {
@@ -134,16 +136,115 @@ describe('registerNativeBoardTab', () => {
       sidebarRight: {},
       slots: slots.service,
     })
-    const dispose = registerNativeBoardTab(ctx, registry.service, DEPS)
+    const handle = registerNativeBoardTab(ctx, registry.service, DEPS)
+    expect(handle.registered).toBe(true)
     slots.seatDisposer.mockImplementation(() => {
       throw new Error('seat exploded')
     })
-    expect(() => dispose()).toThrow('seat exploded')
+    expect(() => handle.dispose()).toThrow('seat exploded')
     expect(registry.typeDisposer).toHaveBeenCalledTimes(1)
   })
 
-  it('returns a no-op disposer when the services vanished mid-call', () => {
-    const dispose = registerNativeBoardTab(ctxWithServices({}), undefined, DEPS)
-    expect(() => dispose()).not.toThrow()
+  it('reports registered:false and a no-op disposer when the services are absent', () => {
+    const handle = registerNativeBoardTab(ctxWithServices({}), undefined, DEPS)
+    expect(handle.registered).toBe(false)
+    expect(() => handle.dispose()).not.toThrow()
+  })
+})
+
+/**
+ * Surface arbitration in `apply`. The rule under test: a surface is claimed
+ * only after its registration actually took, so a throwing better-sidebar
+ * `registerTab` must fall through to the native seat instead of leaving the
+ * plugin believing it has a sidebar that draws nothing.
+ */
+describe('surface arbitration', () => {
+  /** A client root context serving exactly the given services. */
+  function fakeCtx(services: Record<string, unknown>): Context {
+    return {
+      get: (name: string) => services[name],
+      effect: (fn: () => (() => void) | void) => {
+        const dispose = fn()
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      inject: (deps: string[], callback: (scope: Record<string, unknown>) => void) => {
+        const scope: Record<string, unknown> = {}
+        for (const dep of deps) if (services[dep] !== undefined) scope[dep] = services[dep]
+        if (Object.keys(scope).length > 0) callback(scope)
+      },
+    } as unknown as Context
+  }
+
+  /** The native seat services plus a recording registry. */
+  function nativeHost(): { services: Record<string, unknown>; registry: ReturnType<typeof fakeRegistry>; slots: ReturnType<typeof fakeSlots> } {
+    const registry = fakeRegistry()
+    const slots = fakeSlots()
+    return {
+      services: { sidebarRightTabs: registry.service, sidebarRight: {}, slots: slots.service },
+      registry,
+      slots,
+    }
+  }
+
+  it('falls back to the native seat when better-sidebar registerTab throws', () => {
+    const host = nativeHost()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      apply(fakeCtx({
+        ...host.services,
+        betterSidebar: { registerTab: () => { throw new Error('bar rejected') }, openTab: () => {} },
+      }))
+      expect(host.registry.register).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalled()
+    } finally {
+      error.mockRestore()
+    }
+  })
+
+  it('does not register the native seat when the bar accepted the board', () => {
+    const host = nativeHost()
+    apply(fakeCtx({
+      ...host.services,
+      betterSidebar: { registerTab: () => () => {}, openTab: () => {} },
+    }))
+    expect(host.registry.register).not.toHaveBeenCalled()
+  })
+
+  it('stays inert without throwing when neither surface exists', () => {
+    expect(() => apply(fakeCtx({}))).not.toThrow()
+  })
+
+  it('hands over from the native seat when the bar arrives late and accepts', () => {
+    const host = nativeHost()
+    const barDispose = vi.fn()
+    const bar = { registerTab: vi.fn((_tab?: unknown) => barDispose), openTab: () => {} }
+    /** The stored `betterSidebar` inject callback (the late-arrival door). */
+    let lateBar: ((scope: Record<string, unknown>) => void) | undefined
+    const ctx = {
+      get: (name: string) => (name === 'betterSidebar' ? undefined : host.services[name]),
+      effect: (fn: () => (() => void) | void) => {
+        const dispose = fn()
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      inject: (deps: string[], callback: (scope: Record<string, unknown>) => void) => {
+        if (deps.includes('betterSidebar')) {
+          lateBar = callback
+          return
+        }
+        const scope: Record<string, unknown> = {}
+        for (const dep of deps) if (host.services[dep] !== undefined) scope[dep] = host.services[dep]
+        if (Object.keys(scope).length > 0) callback(scope)
+      },
+    } as unknown as Context
+    apply(ctx)
+    // Native seat first: the bar was not there at mount.
+    expect(host.registry.register).toHaveBeenCalledTimes(1)
+    expect(host.registry.typeDisposer).not.toHaveBeenCalled()
+    // The bar publishes late — the native seat is released and the bar takes over.
+    act(() => { lateBar?.({ betterSidebar: bar }) })
+    // Three calls: the board tab, plus the two hidden viewer tabs adoption wires.
+    expect(bar.registerTab).toHaveBeenCalledTimes(3)
+    expect((bar.registerTab.mock.calls[0]?.[0] as { id?: string } | undefined)?.id).toBe('dsh-brief-sidebar:board')
+    expect(host.registry.typeDisposer).toHaveBeenCalledTimes(1)
   })
 })

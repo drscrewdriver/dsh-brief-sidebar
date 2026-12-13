@@ -9,9 +9,13 @@
 DSH web 插件（`dsh-better-sidebar` 消费方），仓库/包名 **`dsh-brief-sidebar`**（会话简报侧栏）。
 把会话的**简报（brief）**渲染成右侧栏里的一个「概要」tab，简报由两张列表构成：
 
-- **todo 列表** —— `todos` 投影的**进展**看板，展示当前会话任务的三态与进度摘要；
+- **todo 列表** —— `todos` 投影的**进展**看板，展示当前会话任务的三态与进度摘要；已完成项默认只留
+  最近 5 项（「还有 N 项已完成」可展开，进度摘要仍按全量算）。
+- **计划文件** —— 「进展」的第二个页签：`/progress plan <slug>` 绑定的计划目录（四件套齐全时给出四个
+  可点击句柄）＋ 本会话碰过的 `spec/findings/checklist/tasks.md`，按计划分组，只读过没写过的行带
+  「已读」胶囊。计划投影缺席时该页签整体不出现（老宿主零回归）。
 - **产物列表** —— `dshSummaryDeliverables` 投影的**产物**分区，回合内实时展示成功写入/修改的文件，
-  codeplan 规划产物以「规划」pill 行内标注。
+  codeplan 规划产物以「规划」pill 行内标注；「本回合改动」超过 5 条折叠为「还有 N 条」。
 
 同时**遮蔽** DSH 官方那条 composer 上方的 todo 面板，使看板成为 todo 的唯一可见载体。
 
@@ -58,6 +62,9 @@ dock cell、`dsh-tool-todo` 属于 DSH 上游领域，沿用 `todo` 原词，不
 | R14 | 回响页签（引用内）：读 `spiritEcho` 投影显示本会话条数与最近注入/跳过门名，「查看 →」深链到星海回响 | `src/client/summary/SpiritEchoSection.tsx` + `spirit-open.ts` |
 | R15 | 记忆「详细展示 ▾」与行内「查看详情 ▾」：条目 / 2D 图 / 3D 图经 `open-explorer` 深链打开 prime-memory 记忆库（行内带 recordId） | `src/client/summary/MemoryViewMenu.tsx` + `memory-open.ts` |
 | R16 | PTC 感知：`tool/ptc-dispatch` 子派发折入产物 / 技能 / 搜索三个 unit（与原生通道并列，不双计）；`stateVersion` 随之 1/2/3，存量 PTC 会话经 checkpoint 重折补回条目 | `src/projection/*-fold.ts` + `register.ts` |
+| R17 | 摘要「进展」双子标签：任务 / 计划文件；计划文件页 = `/progress plan <slug>` 绑定目录的四件套句柄 + 本会话碰过的四件套（只读带「已读」胶囊）；绑定由 `command/run`+`command/done` 成功才生效，`plan off` 解绑 | `src/client/summary/ProgressSection.tsx` + `PlanFilesSection.tsx` + `src/projection/plan-files-fold.ts` + `src/plan-route.ts` |
+| R18 | 长列表折叠：已完成任务只留最近 5 项、产物「本回合改动」超 5 条折叠，组标题/进度摘要仍按全量报数 | `src/client/brief/board.ts` + `TodoBoardTab.tsx` + `summary/DeliverablesSection.tsx` |
+| R19 | 原生边栏兜底：better-sidebar 注册抛错/接口无效时回退宿主 `sidebarRightTabs`；注册真正成功才认领 surface，两者只留一个入口 | `src/client/native-sidebar.tsx` + `index.tsx` |
 
 ## 安装
 

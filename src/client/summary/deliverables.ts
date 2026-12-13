@@ -8,6 +8,7 @@
  * can be tested directly.
  */
 import type { DeliverablesView } from '../../projection/keys'
+import { isPlanPath, normalizePlanPath, splitPlanPath } from '../../plan-path'
 
 /**
  * Narrow a raw projection value into a deliverables view.
@@ -49,24 +50,16 @@ function isBucket(value: unknown): value is { turn: number; paths: readonly stri
 }
 
 /**
- * The path prefix that identifies a codeplan artifact. The codeplan skill
- * writes its four fixed artifacts under `$workspace\.agents\plans\<任务名>\`;
- * produced paths may spell the separators either way.
+ * Whether a produced path is a codeplan artifact.
+ *
+ * The classification itself lives in `src/plan-path.ts` so the host fold and
+ * this client read side cannot drift; only the export name is historical.
+ *
+ * @param path - a produced path; need not exist.
+ * @returns true when the normalized path contains the plans segment.
  */
-const CODEPLAN_SEGMENT = '.agents/plans/'
-
-/**
- * Normalize path separators so one spelling of the codeplan prefix matches.
- * Only classification uses this; the displayed path keeps the tool's exact
- * spelling.
- */
-function normalized(path: string): string {
-  return path.replaceAll('\\', '/')
-}
-
-/** Whether a produced path is a codeplan artifact. */
 export function isCodeplanPath(path: string): boolean {
-  return normalized(path).includes(CODEPLAN_SEGMENT)
+  return isPlanPath(path)
 }
 
 /**
@@ -77,17 +70,12 @@ export function isCodeplanPath(path: string): boolean {
  *   codeplan plans directory (or names no file beneath the task folder).
  */
 export function splitCodeplanPath(path: string): { task: string; file: string } | null {
-  const marker = normalized(path).indexOf(CODEPLAN_SEGMENT)
-  if (marker < 0) return null
-  const rest = normalized(path).slice(marker + CODEPLAN_SEGMENT.length)
-  const slash = rest.indexOf('/')
-  if (slash <= 0 || slash === rest.length - 1) return null
-  return { task: rest.slice(0, slash), file: rest.slice(slash + 1) }
+  return splitPlanPath(path)
 }
 
 /** The final path segment, under either separator. */
 export function basename(path: string): string {
-  const normalizedPath = normalized(path)
+  const normalizedPath = normalizePlanPath(path)
   const slash = normalizedPath.lastIndexOf('/')
   return slash < 0 ? normalizedPath : normalizedPath.slice(slash + 1)
 }
@@ -100,6 +88,6 @@ export function basename(path: string): string {
  * 折叠区只收"更早改过的文件"。
  */
 export function historyPaths(sessionPaths: readonly string[], latestPaths: readonly string[]): string[] {
-  const active = new Set(latestPaths.map(normalized))
-  return sessionPaths.filter((path) => !active.has(normalized(path)))
+  const active = new Set(latestPaths.map(normalizePlanPath))
+  return sessionPaths.filter((path) => !active.has(normalizePlanPath(path)))
 }

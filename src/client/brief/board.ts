@@ -85,6 +85,53 @@ export function countTodos(todos: readonly TodoItem[]): TodoCounts {
   return { total: todos.length, completed, inProgress, pending }
 }
 
+/**
+ * How many finished entries stay visible before the oldest ones fold away.
+ *
+ * Five fills the visible slice of a narrow sidebar; the preview exists to
+ * prove "work has been getting done", not to reprint the whole history. Only
+ * the *tail* stays: the most recently completed items are the ones a reader
+ * is still checking against, while the earliest are the least likely to be
+ * looked at again.
+ */
+export const COMPLETED_PREVIEW = 5
+
+/**
+ * The rows a collapsed board shows, plus how many finished entries were hid.
+ *
+ * Non-completed entries are ALWAYS kept, so folding never hides the work in
+ * flight — only the finished tail is capped. Order is the projection's own
+ * order; the function only decides which finished rows to drop, never how to
+ * sort what remains.
+ *
+ * @param todos - the whole projection list, in display order.
+ * @param expanded - whether the reader asked for every row.
+ * @returns the rows to render and the count of dropped completed entries.
+ */
+export function visibleTodos(
+  todos: readonly TodoItem[],
+  expanded: boolean,
+): { rows: readonly TodoItem[]; hiddenCompleted: number } {
+  let completed = 0
+  for (const item of todos) if (item.status === 'completed') completed += 1
+  if (expanded || completed <= COMPLETED_PREVIEW) {
+    return { rows: todos, hiddenCompleted: 0 }
+  }
+
+  // Walk from the tail so the kept finished rows are the most recent ones.
+  const keep: boolean[] = new Array(todos.length).fill(true)
+  let kept = 0
+  for (let index = todos.length - 1; index >= 0; index -= 1) {
+    if (todos[index].status !== 'completed') continue
+    kept += 1
+    if (kept > COMPLETED_PREVIEW) keep[index] = false
+  }
+  return {
+    rows: todos.filter((_, index) => keep[index]),
+    hiddenCompleted: completed - COMPLETED_PREVIEW,
+  }
+}
+
 /** How many entries are not finished — the tab badge. */
 export function unfinishedCount(todos: readonly TodoItem[]): number {
   const counts = countTodos(todos)

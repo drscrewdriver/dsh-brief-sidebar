@@ -1,8 +1,9 @@
 /**
  * The summary tab body: the session's at-a-glance state, composed of sections.
  *
- * Section order: 进展 (the todos board) → 产物 (produced files, codeplan
- * artifacts marked inline) → 引用 (two switchable tabs: 技能 and 记忆).
+ * Section order: 进展 (two panes — the todos board and the plan files) → 产物
+ * (produced files, codeplan artifacts marked inline) → 引用 (switchable tabs:
+ * 技能 / 记忆 / 搜索 / 回响).
  * The reference tabs replaced three stacked sections: which skills entered the
  * session, what prime-memory injected and compaction has not overwritten, and
  * the hand-pinned resident slots — all three answer "what is in this session's
@@ -23,8 +24,8 @@
 import { createElement } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { CtxProbe } from './use-projection'
-import { TodoSection } from './TodoBoardTab'
 import type { TodoScope } from './TodoBoardTab'
+import { ProgressSection } from './summary/ProgressSection'
 import { DeliverablesSection } from './summary/DeliverablesSection'
 import { ReferenceSection } from './summary/ReferenceSection'
 
@@ -67,7 +68,9 @@ export function SummaryTab(props: SummaryTabProps): ReactNode {
     'div',
     { style: ROOT_STYLE, 'data-dsh-brief-sidebar': 'board' },
     createElement('div', { style: SCROLL_STYLE },
-      createElement(TodoSection, { key: 'progress', t, ctx, scope }),
+      // 进展：任务 / 计划文件双子标签。计划能力缺席时 ProgressSection 原样退回
+      // TodoSection（单面板、零回归）。
+      createElement(ProgressSection, { key: 'progress', t, ctx, scope }),
       createElement(DeliverablesSection, { key: 'deliverables', t, ctx, scope }),
       // 引用：技能页（`dshSummarySkillUsage`，本插件自己的 host 半注册）与记忆页
       // （`memoryRecall` / `memorySlots`，由 dsh-prime-memory 提供，各有开关）并列，

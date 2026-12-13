@@ -1,5 +1,30 @@
 # Changelog — dsh-brief-sidebar
 
+## 0.9.34-rc.1 (2026-12-13)
+
+**摘要页扩围：进展分「任务 / 计划文件」双子标签、完成项与本回合文件折叠、原生边栏注册失败兜底。**
+
+- **任务页签（原进展）**：已完成项默认只保留最近 5 项（`board.moreCompleted` 「还有 N 项已完成」可展开，
+  `board.collapseCompleted` 收起），未完成全保留；进度摘要与计数仍按全量计算，折叠只影响显示。
+- **计划文件页签**：新投影 `dshSummaryPlanFiles`（`stateVersion: 1`，`ctx.inject` 可选贡献）折本会话对
+  `.agents/plans/<任务名>/{spec,findings,checklist,tasks}.md` 的读写——原生 `tool/call`+成功 `tool/result`、
+  PTC `tool/ptc-dispatch` 非 error 两条通道，归一化路径去重合并（reads/writes 累加、最近在前、`total` 真数、
+  上限 100）。绑定只认 `/progress plan <slug>` 的 `command/run` + `command/done kind='success'`，`plan off` 解绑。
+- **可选 host 路由** `GET /dsh-brief-sidebar/plan?sessionId=`（`src/plan-route.ts`）：`webServer`/`sessions`/
+  `sessionProjections` 任一缺席即不注册；slug 白名单（拒 `.`/`..`），`readdirSync` 校验四件套存在性并回
+  `{ok,slug,dir,files,complete}`，未绑定/目录缺失/异常一律 200 `{ok:false,reason}`（永不 500），结果按
+  `sid:slug` 缓存 5s。客户端 `fetchBoundPlan` 对非 2xx / 非 JSON / abort 全部降级为「只显示碰过的文件」。
+- **产物折叠**：「本回合改动」超过 5 条折叠为「还有 N 条」（`deliverables-current-more`），展开为「收起」，
+  `view.latest.turn` 变化复位；组标题仍报全量条数。
+- **原生边栏兜底**：better-sidebar 的 `registerTab` 缺失或抛错时不再认领 surface，回退宿主
+  `sidebarRightTabs`（`registerNativeBoardTab` 现返回 `{ registered, dispose }`）；bar 晚到注册成功仍从 native
+  接管；`openTab` / 记忆 / 回响三个附加注册各自 try/catch，一个失败不拖垮其余。
+- locale：新增 10 语共 9 键（`board.moreCompleted`、`board.collapseCompleted`、`deliverables.collapse`、
+  `progress.tabTodos`、`progress.tabPlans`、`plans.empty`、`plans.emptyHint`、`plans.readTag`、`plans.currentTag`）。
+- 新增测试：`tests/plan-files-fold.spec.ts`、`tests/plan-files-reader.spec.ts`、`tests/plan-route.spec.ts`、
+  `tests/plan-files-section.spec.tsx`、`tests/progress-section.spec.tsx`，并扩 `tests/board.spec.tsx` /
+  `tests/summary.spec.tsx` / `tests/native-sidebar.spec.ts`。每条新行为都做过「回退→红→恢复→绿」验证。
+
 ## 0.9.33-rc.2 (2026-12-07)
 
 **预发布：版本字面量门禁落地 —— `src/client/star-row-copy.ts` 的 STAR_VERSION 页脚此前停在 0.9.32，与 package.json 漂移；本次同步并纳入集中门禁 `_tools/star-row/version-guard.mjs`（`--check` 全绿才准发）。**

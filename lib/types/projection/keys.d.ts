@@ -26,6 +26,46 @@ export declare const SKILL_USAGE_KEY = "dshSummarySkillUsage";
  * for it by accident.
  */
 export declare const SEARCH_REFS_KEY = "dshSummarySearchRefs";
+/**
+ * The plan-files key: which `.agents/plans/<任务名>/` artifacts this session
+ * touched, and which plan the reader bound with `/progress plan <slug>`.
+ *
+ * A key of its own (not folded into the deliverables view) because the two
+ * answer different questions: the deliverables list is "what files did this
+ * turn produce", while the plan list is "which plan is this session working
+ * to, and where is its artifact set". Same collision rule as the keys above.
+ */
+export declare const PLAN_FILES_KEY = "dshSummaryPlanFiles";
+/** One plan artifact in the plan-files wire view. */
+export interface PlanFileView {
+    /** The path as first supplied to the tool (exact spelling kept). */
+    readonly path: string;
+    /** The plan directory name under `.agents/plans/`. */
+    readonly slug: string;
+    /** The artifact file name (`spec.md`, …). */
+    readonly file: string;
+    /** Successful reads of this file. */
+    readonly reads: number;
+    /** Successful writes to this file. */
+    readonly writes: number;
+    /** The turn in which this file was last touched. */
+    readonly lastTurn: number;
+}
+/**
+ * Client view of the plan-files fold (JSON-safe).
+ *
+ * `undefined` (no value at all) means the capability is ABSENT — an older
+ * composition without the host unit — and the section stays hidden. A view
+ * with `files: []` is live-and-empty.
+ */
+export interface PlanFilesView {
+    /** Touched plan artifacts, most-recently-touched first (capped). */
+    readonly files: readonly PlanFileView[];
+    /** Distinct touched plan files session-wide, uncapped — the truthful total. */
+    readonly total: number;
+    /** The bound plan slug; empty string when nothing is bound. */
+    readonly planSlug: string;
+}
 /** Client view of the produced-file fold (JSON-safe). */
 export interface DeliverablesView {
     /** Paths produced in the latest turn, first-seen order (capped). */

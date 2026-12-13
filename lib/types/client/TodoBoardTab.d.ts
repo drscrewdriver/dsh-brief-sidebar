@@ -11,6 +11,11 @@ export interface TodoSectionProps {
     ctx?: CtxProbe;
     /** The session this tab is scoped to. */
     scope?: TodoScope;
+    /**
+     * True when a parent section already drew the header and the bottom border
+     * (the `ProgressSection` tab panes). Defaults to a standalone section.
+     */
+    embedded?: boolean;
 }
 /** Centred message block used by every non-list state. */
 export declare function Notice(props: {

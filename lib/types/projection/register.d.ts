@@ -19,3 +19,14 @@ export declare function registerSkillUsageProjection(ctx: Context): void;
  * @param ctx - the host context the plugin's `apply` receives.
  */
 export declare function registerSearchRefProjection(ctx: Context): void;
+/**
+ * Register the plan-files projection as an optional contribution.
+ *
+ * The unit is seeded from the session header's `cwd`, because a plan's
+ * directory is only meaningful relative to the workspace it was written under;
+ * a header without one leaves `cwd` empty (the section then simply has no
+ * directory to resolve, which is capability absence at the route, not a crash).
+ *
+ * @param ctx - the host context the plugin's `apply` receives.
+ */
+export declare function registerPlanFilesProjection(ctx: Context): void;

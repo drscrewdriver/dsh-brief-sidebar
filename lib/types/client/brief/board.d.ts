@@ -40,6 +40,32 @@ export interface TodoCounts {
 }
 /** Count a todo list by status. */
 export declare function countTodos(todos: readonly TodoItem[]): TodoCounts;
+/**
+ * How many finished entries stay visible before the oldest ones fold away.
+ *
+ * Five fills the visible slice of a narrow sidebar; the preview exists to
+ * prove "work has been getting done", not to reprint the whole history. Only
+ * the *tail* stays: the most recently completed items are the ones a reader
+ * is still checking against, while the earliest are the least likely to be
+ * looked at again.
+ */
+export declare const COMPLETED_PREVIEW = 5;
+/**
+ * The rows a collapsed board shows, plus how many finished entries were hid.
+ *
+ * Non-completed entries are ALWAYS kept, so folding never hides the work in
+ * flight — only the finished tail is capped. Order is the projection's own
+ * order; the function only decides which finished rows to drop, never how to
+ * sort what remains.
+ *
+ * @param todos - the whole projection list, in display order.
+ * @param expanded - whether the reader asked for every row.
+ * @returns the rows to render and the count of dropped completed entries.
+ */
+export declare function visibleTodos(todos: readonly TodoItem[], expanded: boolean): {
+    rows: readonly TodoItem[];
+    hiddenCompleted: number;
+};
 /** How many entries are not finished — the tab badge. */
 export declare function unfinishedCount(todos: readonly TodoItem[]): number;
 /**

@@ -9,7 +9,13 @@
  * the exact spelling the tool received.
  */
 import { describe, expect, it } from 'vitest'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import type { Context } from '@deepseek-ai/cordis'
 import { basename, historyPaths, isCodeplanPath, readDeliverables, splitCodeplanPath } from '../src/client/summary/deliverables'
+import { DeliverablesSection } from '../src/client/summary/DeliverablesSection'
+import { expandCount, zh } from '../src/client/locales'
+import { DELIVERABLES_KEY } from '../src/projection/keys'
 
 describe('readDeliverables', () => {
   it('treats an absent value as capability-absent', () => {
@@ -93,5 +99,112 @@ describe('historyPaths 分层去重', () => {
 
   it('空活跃集 = 全部为历史', () => {
     expect(historyPaths(['a.md', 'b.md'], [])).toEqual(['a.md', 'b.md'])
+  })
+});
+
+/**
+ * 本回合文件折叠：一个忙碌的回合会改十几个文件，全列出来会把历史组挤出视野。
+ * 折的是显示、不是数据——组标题仍报全量条数，折叠行只说收起了几条。
+ */
+describe('DeliverablesSection current-turn fold', () => {
+  const SESSION = 'sess-current-fold'
+  const t = (key: string): string => (zh as Record<string, string>)[key] ?? key
+
+  /** A context serving one projection face, keyed by the deliverables key. */
+  function ctxWith(value: unknown): Context {
+    const sessions = {
+      binding: (id: string) =>
+        id === SESSION
+          ? {
+            session: {
+              projections: {
+                faceOf: (key: string) => ({
+                  getSnapshot: () => (key === DELIVERABLES_KEY ? value : undefined),
+                  subscribe: () => () => {},
+                }),
+              },
+            },
+          }
+          : undefined,
+    }
+    return { get: (name: string) => (name === 'sessions' ? sessions : undefined) } as unknown as Context
+  }
+
+  /** One turn's view with `count` produced paths. */
+  function view(turn: number, count: number, prefix: string) {
+    const paths = Array.from({ length: count }, (_, index) => `${prefix}-${String(index + 1).padStart(2, '0')}.md`)
+    return { latest: { turn, paths }, sessionPaths: paths, sessionTotal: count }
+  }
+
+  /** Mount the section in a fresh host, run the assertions, then unmount. */
+  function withSection(value: unknown, run: (element: HTMLElement, root: Root) => void): void {
+    const host = document.createElement('div')
+    document.body.append(host)
+    let root: Root | undefined
+    try {
+      act(() => {
+        root = createRoot(host)
+        root.render(createElement(DeliverablesSection, {
+          t,
+          ctx: ctxWith(value),
+          scope: { sessionId: SESSION },
+        }))
+      })
+      run(host, root as Root)
+    } finally {
+      act(() => { root?.unmount() })
+      host.remove()
+    }
+  }
+
+  it('previews the newest five current-turn files and counts the rest', () => {
+    withSection(view(7, 12, 'f'), (element) => {
+      expect(element.querySelectorAll('li')).toHaveLength(5)
+      expect(element.textContent).toContain('f-05.md')
+      expect(element.textContent).not.toContain('f-06.md')
+      // 组标题报全量 12，折叠行报剩下的 7。
+      expect(element.textContent).toContain(expandCount(zh['deliverables.currentTurn'], 12))
+      expect(element.textContent).toContain(expandCount(zh['deliverables.historyMore'], 7))
+    })
+  })
+
+  it('reveals every file when the fold is opened, and folds it back', () => {
+    withSection(view(7, 12, 'f'), (element) => {
+      const toggle = () => element.querySelector('[data-dsh-brief-sidebar="deliverables-current-more"]')
+      act(() => { toggle()?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+      expect(element.querySelectorAll('li')).toHaveLength(12)
+      expect(element.textContent).toContain('f-12.md')
+      expect(element.textContent).toContain(zh['deliverables.collapse'])
+      act(() => { toggle()?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+      expect(element.querySelectorAll('li')).toHaveLength(5)
+      expect(element.textContent).not.toContain('f-12.md')
+    })
+  })
+
+  it('resets the fold when a new turn starts', () => {
+    withSection(view(7, 12, 'f'), (element, root) => {
+      act(() => {
+        element.querySelector('[data-dsh-brief-sidebar="deliverables-current-more"]')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      })
+      expect(element.querySelectorAll('li')).toHaveLength(12)
+      act(() => {
+        root.render(createElement(DeliverablesSection, {
+          t,
+          ctx: ctxWith(view(8, 12, 'g')),
+          scope: { sessionId: SESSION },
+        }))
+      })
+      // 新回合从收起态开始：旧回合的“我展开过”不跟着搬过去。
+      expect(element.querySelectorAll('li')).toHaveLength(5)
+      expect(element.textContent).toContain('g-05.md')
+    })
+  })
+
+  it('offers no fold when the turn fits the preview', () => {
+    withSection(view(7, 3, 'h'), (element) => {
+      expect(element.querySelectorAll('li')).toHaveLength(3)
+      expect(element.querySelector('[data-dsh-brief-sidebar="deliverables-current-more"]')).toBeNull()
+    })
   })
 });

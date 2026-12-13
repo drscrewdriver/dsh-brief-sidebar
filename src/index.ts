@@ -29,6 +29,11 @@
  *    `presentationMeta` on any supported line (verified per tag from
  *    `dsh-v0.1.0-rc.8` to `dsh-v0.2.0-rc.2`), so the argument is the only
  *    durable fact about a skill load.
+ * 4. contributing the `dshSummaryPlanFiles` projection unit, which folds reads
+ *    and writes of the four codeplan artifacts under `.agents/plans/` plus the
+ *    `/progress plan <slug>` binding. Same optional-contribution shape; the
+ *    workspace `cwd` comes from the session header, so this half still reads
+ *    no file itself.
  *
  * In particular this half still never touches the filesystem at load time: a
  * profile row is instantiated on the boot path, and a synchronous read there
@@ -37,7 +42,13 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { registerDeliverablesProjection, registerSearchRefProjection, registerSkillUsageProjection } from './projection/register'
+import {
+  registerDeliverablesProjection,
+  registerPlanFilesProjection,
+  registerSearchRefProjection,
+  registerSkillUsageProjection,
+} from './projection/register'
+import { registerPlanRoute } from './plan-route'
 
 /** Profile row identity. */
 export const name = 'dsh-brief-sidebar'
@@ -74,4 +85,8 @@ export function apply(ctx: Context): void {
   // 搜索引用：本会话用 `advanced_search` 查了什么、取回了哪些来源。与技能一样
   // 是可选贡献：没有 sessionProjections 服务的组合不注册也不影响本行加载。
   registerSearchRefProjection(ctx)
+  // 计划文件：本会话碰过的四件套产物 + `/progress plan <slug>` 绑定。
+  registerPlanFilesProjection(ctx)
+  // 计划目录有效性：需要 webServer/sessions 的可选路由；缺任一即不注册。
+  registerPlanRoute(ctx)
 }

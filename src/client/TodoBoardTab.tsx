@@ -15,11 +15,14 @@
  * `state-success-primary` / `state-business-primary` / `label-tertiary`.
  */
 import { createElement } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import type { CtxProbe } from './use-projection'
-import { countTodos, progressLine, statusKey } from './brief/board'
+import { countTodos, progressLine, statusKey, visibleTodos } from './brief/board'
 import type { TodoItem, TodoStatus } from './brief/board'
 import { useTodos } from './brief/use-todos'
+import { FoldToggle } from './summary/FoldToggle'
+import { expandCount } from './locales'
 
 /** The session scope better-sidebar hands a tab body. */
 export interface TodoScope {
@@ -33,6 +36,11 @@ export interface TodoSectionProps {
   ctx?: CtxProbe
   /** The session this tab is scoped to. */
   scope?: TodoScope
+  /**
+   * True when a parent section already drew the header and the bottom border
+   * (the `ProgressSection` tab panes). Defaults to a standalone section.
+   */
+  embedded?: boolean
 }
 
 /** Status → token colour for the pill's text and border. */
@@ -141,17 +149,27 @@ function TodoRow(props: { item: TodoItem; t: (key: string) => string }): ReactNo
  * @param props - translation, client context, session scope.
  */
 export function TodoSection(props: TodoSectionProps): ReactNode {
-  const { t, ctx, scope } = props
+  const { t, ctx, scope, embedded = false } = props
 
   const todos = useTodos(ctx, scope?.sessionId)
+  // The fold is per-view, not per-session data: switching sessions must not
+  // carry one session's "I opened the history" over to another.
+  const [expanded, setExpanded] = useState(false)
+  const sessionId = scope?.sessionId
+  useEffect(() => { setExpanded(false) }, [sessionId])
+
+  // Embedded inside `ProgressSection`: the parent owns the header and the
+  // bottom border, so this slice contributes only its list and its own fold.
+  const sectionStyle: CSSProperties = embedded ? { ...SECTION_STYLE, borderBottom: 'none' } : SECTION_STYLE
+  const header = embedded ? null : createElement('div', { style: HEADER_STYLE }, t('section.progress'))
 
   if (todos === undefined) {
     // `undefined` is the store's "capability absent": no session, or the host's
     // todo unit is unmounted. Say so rather than showing an empty board.
     return createElement(
       'div',
-      { style: SECTION_STYLE, 'data-dsh-brief-sidebar': 'progress-section' },
-      createElement('div', { style: HEADER_STYLE }, t('section.progress')),
+      { style: sectionStyle, 'data-dsh-brief-sidebar': 'progress-section' },
+      header,
       createElement(Notice, { title: t('board.unavailable'), detail: t('board.unavailableHint') }),
     )
   }
@@ -159,24 +177,38 @@ export function TodoSection(props: TodoSectionProps): ReactNode {
   if (todos.length === 0) {
     return createElement(
       'div',
-      { style: SECTION_STYLE, 'data-dsh-brief-sidebar': 'progress-section' },
-      createElement('div', { style: HEADER_STYLE }, t('section.progress')),
+      { style: sectionStyle, 'data-dsh-brief-sidebar': 'progress-section' },
+      header,
       createElement(Notice, { title: t('board.empty'), detail: t('board.emptyHint') }),
     )
   }
 
   const counts = countTodos(todos)
+  // The fold only drops the finished tail: counts and the progress line stay
+  // computed from the WHOLE list, so folding never changes a number.
+  const { rows, hiddenCompleted } = visibleTodos(todos, expanded)
 
   return createElement(
     'div',
-    { style: SECTION_STYLE, 'data-dsh-brief-sidebar': 'progress-section' },
-    createElement('div', { style: HEADER_STYLE }, t('section.progress')),
+    { style: sectionStyle, 'data-dsh-brief-sidebar': 'progress-section' },
+    header,
     createElement('div', { style: PROGRESS_STYLE }, progressLine(counts, t)),
     createElement(
       'ul',
       { style: LIST_STYLE },
-      todos.map((item, index) => createElement(TodoRow, { key: `${index}:${item.content}`, item, t })),
+      rows.map((item, index) => createElement(TodoRow, { key: `${index}:${item.content}`, item, t })),
     ),
+    // The toggle stays reachable while expanded, so a reader can fold the tail
+    // back without scrolling to a state they cannot leave.
+    (hiddenCompleted > 0 || expanded) &&
+      createElement(FoldToggle, {
+        label: expanded
+          ? expandCount(t('board.collapseCompleted'), counts.completed)
+          : expandCount(t('board.moreCompleted'), hiddenCompleted),
+        open: expanded,
+        marker: 'board-completed-toggle',
+        onToggle: () => { setExpanded(!expanded) },
+      }),
   )
 }
 
