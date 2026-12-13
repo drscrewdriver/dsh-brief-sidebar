@@ -1,5 +1,14 @@
 # Changelog — dsh-brief-sidebar
 
+## 0.9.36 (2026-12-14)
+
+**重打 0.9.36：0.9.35 已发到 npm，但声明面上界被回退成 <0.3.0-0，0.3.0-rc.1 会被宿主拒载。**
+
+- scripts/hosts.mjs：supportedHosts 追加 0.3.0-rc.1，peerRange 上限抬到 <0.4.0-0。
+- 0.9.35 的 compat 改动是手改 package.json 的，被 release commit 的 sync-hosts --write 原样回退；npm 上 dsh-brief-sidebar@0.9.35 的 engines.dsh 实测仍是 >=0.1.0-rc.2 <0.3.0-0。本版改事实源后重新下发，已发布版本不可覆盖，故前进一个 patch。
+- pnpm-lock.yaml 与 README 管理块同步重生成。
+- 验证：node scripts/sync-hosts.mjs 退 0；pnpm install --frozen-lockfile --lockfile-only 退 0；npm view dsh-brief-sidebar@0.9.36 engines.dsh 应为 <0.4.0-0。
+
 ## 0.9.35 (2026-12-13)
 
 **0.3.0-rc.1 兼容声明：宿主上界与 React peer 一并放宽。**

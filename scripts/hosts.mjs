@@ -37,10 +37,12 @@ export const supportedHosts = Object.freeze([
   '0.2.1-rc.1',
   '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5',
   '0.2.2-rc.1',
+  // 0.3 线（2026-12-13 用户裁定：接受 0.3.0-rc.1，上限抬到 <0.4.0-0）
+  '0.3.0-rc.1',
 ])
 
 /** peerDependencies / engines.dsh 共用的枚举串（精确枚举无暗坑，INDEX §B）。 */
-export const peerRange = `>=${supportedHosts[0]} <0.3.0-0`
+export const peerRange = `>=${supportedHosts[0]} <0.4.0-0`
 /** 已实测宿主细胞：仅供 README 展示 / 矩阵脚本，不再下发给 peer。 */
 export const hostCells = supportedHosts.join(' || ')
 
