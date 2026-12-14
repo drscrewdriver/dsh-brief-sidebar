@@ -2,7 +2,7 @@
 # @bdd-anchor: GroupHeader
 # @bdd-anchor: FoldToggle
 # @bdd-anchor: GroupCaption
-# @bdd-hash: 8c6efa5180a9
+# @bdd-hash: 173045b8a402
 
 Feature: client/summary/FoldToggle
   作为本仓维护者
