@@ -26,7 +26,8 @@
     "screenshots.json",
     "cordis.patch.yml",
     "dsh.plugin.json",
-    "README.md"
+    "README.md",
+    "bdd"
   ],
   "dsh": {
     "bundle": {
@@ -92,14 +93,17 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsdown --config-loader tsx",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
-    "test": "vitest run",
+    "test": "vitest run && node scripts/check-bdd-anchors.mjs",
     "lint": "eslint src tests",
     "clean": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\"",
     "prepublishOnly": "npm run build",
     "release:015": "npm publish --tag dsh-0.1.5",
     "prepack": "npm run build",
     "check:version": "node scripts/star-version.mjs --check",
-    "prebuild": "node scripts/star-version.mjs"
+    "prebuild": "node scripts/star-version.mjs",
+    "bdd:gen": "node scripts/gen-bdd-shadow.mjs --write",
+    "bdd:check": "node scripts/gen-bdd-shadow.mjs --check",
+    "test:shadow": "node scripts/test-shadow.mjs --check"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
