@@ -298,7 +298,7 @@
       "rcVersion": "0.9.60-rc.1",
       "type": "B",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
