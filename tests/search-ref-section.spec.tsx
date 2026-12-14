@@ -254,7 +254,6 @@ describe('SearchRefSection rendering', () => {
     let root: Root | undefined
     const host = document.createElement('div')
     document.body.append(host)
-    let ok = ''
     try {
       act(() => {
         root = createRoot(host)
@@ -281,12 +280,12 @@ describe('SearchRefSection rendering', () => {
         host.querySelector<HTMLButtonElement>('[data-dsh-brief-sidebar="search-refs-cluster"]')
           ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
       })
-      ok = host.innerHTML
+      // 在 finally 清理挂载点之前读：`host.innerHTML` 是这一步的唯一证据。
+      expect(host.innerHTML).toContain('rel="noreferrer noopener"')
     } finally {
       act(() => { root?.unmount() })
       host.remove()
     }
-    expect(ok).toContain('rel="noreferrer noopener"')
   })
 
   it('says why a source list is missing instead of showing nothing', () => {

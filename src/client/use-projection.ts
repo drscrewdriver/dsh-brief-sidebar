@@ -31,7 +31,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
  * so the shared minimum is exactly that one method.
  */
 export interface CtxProbe {
-  get(key: string): any
+  get<T = unknown>(key: string): T
 }
 
 /** Structural view of a projection face (`ObservableSnapshot<unknown>`). */

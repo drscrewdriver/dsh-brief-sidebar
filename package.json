@@ -68,9 +68,9 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2 || ^4.0.4",
     "@deepseek-ai/dsh-client-locale": ">=0.1.0-rc.2 <0.4.0-0",
+    "@deepseek-ai/dsh-system-prompt": ">=0.1.0-rc.2 <0.4.0-0",
     "dsh-better-sidebar": ">=0.18.1",
-    "react": "^18.2.0 || ^19.0.0",
-    "@deepseek-ai/dsh-system-prompt": ">=0.1.0-rc.2 <0.4.0-0"
+    "react": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-client-locale": {
@@ -93,6 +93,7 @@
     "build": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsdown --config-loader tsx",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
     "test": "vitest run",
+    "lint": "eslint src tests",
     "clean": "node -e \"require('node:fs').rmSync('lib',{recursive:true,force:true})\"",
     "prepublishOnly": "npm run build",
     "release:015": "npm publish --tag dsh-0.1.5",
@@ -102,16 +103,19 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@types/react": "~18.3.1",
     "@types/react-dom": "~18.3.7",
     "dsh-better-sidebar": "^0.19.1",
+    "eslint": "^10.8.1",
     "jsdom": "^26.0.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "tsdown": "^0.22.2",
     "tsx": "^4.23.12",
     "typescript": "^5.6.0",
+    "typescript-eslint": "^8.67.0",
     "vitest": "^3.0.0",
     "zod": "^4.4.3"
   }

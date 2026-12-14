@@ -110,7 +110,7 @@ function renderMd(md: string): ReactNode {
 
 /* ── Main component ── */
 export function MemoryViewer(props: Props): ReactNode {
-  const { ctx, memoryId } = props
+  const { memoryId } = props
   const [record, setRecord] = useState<RecordMeta | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
 

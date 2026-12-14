@@ -162,7 +162,7 @@ describe('deliverables fold: caps and no-op discipline', () => {
   })
 
   it('caps the latest-turn bucket, keeping the most recent paths', () => {
-    let events: FoldEvent[] = [turnStart(1)]
+    const events: FoldEvent[] = [turnStart(1)]
     for (let i = 0; i < CAPS.latest + 10; i += 1) {
       events.push(writeCall(`c${i}`, `f${i}.md`), result(`c${i}`))
     }

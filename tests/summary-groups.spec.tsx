@@ -7,7 +7,7 @@
  * 3. 展开后历史行出现，且被取代的召回带自身标记（不靠"看起来灰一点"表达语义）。
  * 另有一条诚实性断言：列表有上限时，标题里的数量必须与"会话真数"区分开。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'

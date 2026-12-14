@@ -25,7 +25,7 @@ import {
   readSlots,
   truncateBody,
 } from './memory-slots'
-import type { MemorySlotView, MemorySlotsView, SlotRefView } from './memory-slots'
+import type { MemorySlotView, MemorySlotsView } from './memory-slots'
 import { resolveShowMemorySlots } from '../scope-face'
 import { useConfigFlag } from './use-config-flag'
 import { useProjectionValue } from '../use-projection'
