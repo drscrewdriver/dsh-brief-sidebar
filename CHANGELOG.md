@@ -1,5 +1,9 @@
 # Changelog — dsh-brief-sidebar
 
+## 0.9.89-rc.1 (2026-12-18)
+
+- 预发布：bundle 列表磁贴图标改为 B2 书签简报（新增 icon.svg + package.json `icon` 字段 + files 收录）；正式版为同构建双发。
+
 ## 0.9.88 (2026-12-14)
 
 **重打 0.9.88：0.9.36 的 tag CI 止于纯度用例里写死的上界。**

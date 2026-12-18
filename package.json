@@ -1,6 +1,6 @@
 {
   "name": "dsh-brief-sidebar",
-  "version": "0.9.88",
+  "version": "0.9.89-rc.1",
   "description": "DSH web plugin (dsh-better-sidebar consumer): render the session brief — the todo list (the `todos` projection board), the artifact list (a live produced-files feed, codeplan artifacts marked), a reference pane (skills / session recall / resident slots with a Details menu that deep-links into dsh-prime-memory's library) and an echo section fed by dsh-spirit's `spiritEcho` projection — as a summary tab in the right sidebar, and shadow the official composer-band todo panel so the board is the single visible carrier. Read-only.",
   "type": "module",
   "main": "lib/index.mjs",
@@ -24,6 +24,7 @@
     "locale",
     "assets",
     "screenshots.json",
+    "icon.svg",
     "cordis.patch.yml",
     "dsh.plugin.json",
     "README.md",
@@ -40,6 +41,7 @@
       ]
     }
   },
+  "icon": "icon.svg",
   "keywords": [
     "dsh",
     "deepseek-harness",
