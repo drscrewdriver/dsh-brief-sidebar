@@ -1,5 +1,13 @@
 # Changelog — dsh-brief-sidebar
 
+## 0.9.89 (2026-12-18)
+
+**bundle 列表磁贴图标改为「B2 书签简报」：文书 + 琥珀书签带，固定色底板。**
+
+- 新增 `icon.svg`：底板 `#F2F3F5`（rx=14），文书描边 `#6B7280`（`M19 11h26v42H19z`），书签带 `#D97706`（`M25 11v16l5.5-4.5L36 27V11z`）。
+- `package.json`：新增 `"icon": "icon.svg"`，`files[]` 收录 `icon.svg`。磁贴经宿主 `<img>` 渲染，用固定色。
+- 未改 `BriefIcon`（tab 字形仍只用 `--dsw-alias-*` 令牌）。
+
 ## 0.9.89-rc.1 (2026-12-18)
 
 - 预发布：bundle 列表磁贴图标改为 B2 书签简报（新增 icon.svg + package.json `icon` 字段 + files 收录）；正式版为同构建双发。
