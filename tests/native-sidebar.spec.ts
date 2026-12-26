@@ -21,6 +21,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { nativeSidebarAvailable, registerNativeBoardTab } from '../src/client/native-sidebar'
 import type { NativeTabRegistryLike } from '../src/client/native-sidebar'
 import { apply } from '../src/client/index'
+import { openEchoTab, openMemoryTab } from '../src/client/memory-tab'
 
 /** Build a context serving exactly the named subset of host services. */
 function ctxWithServices(services: Record<string, unknown>): Context {
@@ -246,5 +247,214 @@ describe('surface arbitration', () => {
     expect(bar.registerTab).toHaveBeenCalledTimes(3)
     expect((bar.registerTab.mock.calls[0]?.[0] as { id?: string } | undefined)?.id).toBe('dsh-brief-sidebar:board')
     expect(host.registry.typeDisposer).toHaveBeenCalledTimes(1)
+  })
+
+  it('rebinds board + hidden memory/echo tabs to a replacement bar and restores native on withdrawal', () => {
+    const registry = fakeRegistry()
+    const slots = fakeSlots()
+    const services: Record<string, unknown> = {
+      sidebarRightTabs: registry.service,
+      sidebarRight: {},
+      slots: slots.service,
+    }
+    let lateBar: ((scope: Record<string, unknown>) => unknown) | undefined
+    const ctx = {
+      get: (name: string) => (name === 'betterSidebar' ? undefined : services[name]),
+      effect: (fn: () => (() => void) | void) => {
+        const dispose = fn()
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      inject: (deps: string[], callback: (scope: Record<string, unknown>) => unknown) => {
+        if (deps.includes('betterSidebar')) {
+          lateBar = callback
+          return
+        }
+        const scope: Record<string, unknown> = {}
+        for (const dep of deps) if (services[dep] !== undefined) scope[dep] = services[dep]
+        if (Object.keys(scope).length > 0) callback(scope)
+      },
+    } as unknown as Context
+
+    apply(ctx)
+    expect(lateBar).toBeDefined()
+    // Native seat came first; better-sidebar has not arrived yet.
+    expect(registry.register).toHaveBeenCalledTimes(1)
+    expect(registry.typeDisposer).not.toHaveBeenCalled()
+
+    const makeBar = () => {
+      const tabs: Array<{ id?: string }> = []
+      const disposed: string[] = []
+      const openTab = vi.fn()
+      const bar = {
+        registerTab: vi.fn((desc: { id?: string }) => {
+          tabs.push(desc)
+          return () => { disposed.push(String(desc.id)) }
+        }),
+        openTab,
+      }
+      return { bar, tabs, disposed, openTab }
+    }
+    const makeScope = (svc: unknown) => {
+      const cleanups: (() => void)[] = []
+      let disposed = false
+      const run = () => {
+        if (disposed) return
+        disposed = true
+        for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+      }
+      const scope = {
+        betterSidebar: svc,
+        get: (name: string) => (name === 'betterSidebar' ? svc : undefined),
+        effect: (fn: () => unknown, _label?: string) => {
+          const disposer = fn()
+          if (typeof disposer === 'function') cleanups.push(disposer as () => void)
+          return run
+        },
+      }
+      return { scope, dispose: run }
+    }
+    const expectedIds = [
+      'dsh-brief-sidebar:board',
+      'dsh-md-memory-viewer:memory',
+      'dsh-md-echo-viewer:echo',
+    ]
+
+    // 1) first bar arrives: native seat handed over, all three tabs registered on bar1.
+    const bar1 = makeBar()
+    const scope1 = makeScope(bar1.bar)
+    lateBar!(scope1.scope)
+    expect(bar1.tabs.map((t) => t.id)).toEqual(expectedIds)
+    expect(registry.typeDisposer).toHaveBeenCalledTimes(1)
+
+    // 2) bar service withdrawn (inject scope disposed): all three registrations released,
+    //    and the native seat is restored.
+    scope1.dispose()
+    expect([...bar1.disposed].sort()).toEqual([...expectedIds].sort())
+    expect(registry.register).toHaveBeenCalledTimes(2)
+
+    // 3) replacement bar arrives: all three tabs re-registered on bar2, no extra calls to bar1.
+    const bar2 = makeBar()
+    const scope2 = makeScope(bar2.bar)
+    lateBar!(scope2.scope)
+    expect(bar2.tabs.map((t) => t.id)).toEqual(expectedIds)
+    expect(bar1.bar.registerTab).toHaveBeenCalledTimes(3)
+    expect(registry.typeDisposer).toHaveBeenCalledTimes(2)
+
+    // 4) the open channel routes to the currently bound service (bar2), never the stale bar1.
+    openMemoryTab('mem-1')
+    openEchoTab('session-1', 'echo-1')
+    expect(bar2.openTab).toHaveBeenCalledTimes(2)
+    expect(bar1.openTab).not.toHaveBeenCalled()
+
+    // 5) a late/duplicate cleanup of the old scope must not tear down the new binding.
+    scope1.dispose()
+    expect(bar2.disposed).toEqual([])
+    expect(registry.register).toHaveBeenCalledTimes(2)
+
+    // 6) withdrawing bar2 disposes its own three registrations and restores native again.
+    scope2.dispose()
+    expect([...bar2.disposed].sort()).toEqual([...expectedIds].sort())
+    expect(registry.register).toHaveBeenCalledTimes(3)
+  })
+
+  it('retries after bar rejection and swaps directly when a new bar arrives without the old scope cleanup', () => {
+    const registry = fakeRegistry()
+    const slots = fakeSlots()
+    const services: Record<string, unknown> = {
+      sidebarRightTabs: registry.service,
+      sidebarRight: {},
+      slots: slots.service,
+    }
+    let lateBar: ((scope: Record<string, unknown>) => unknown) | undefined
+    const ctx = {
+      get: (name: string) => (name === 'betterSidebar' ? undefined : services[name]),
+      effect: (fn: () => (() => void) | void) => {
+        const dispose = fn()
+        return typeof dispose === 'function' ? dispose : () => {}
+      },
+      inject: (deps: string[], callback: (scope: Record<string, unknown>) => unknown) => {
+        if (deps.includes('betterSidebar')) {
+          lateBar = callback
+          return
+        }
+        const scope: Record<string, unknown> = {}
+        for (const dep of deps) if (services[dep] !== undefined) scope[dep] = services[dep]
+        if (Object.keys(scope).length > 0) callback(scope)
+      },
+    } as unknown as Context
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      apply(ctx)
+      expect(lateBar).toBeDefined()
+      expect(registry.register).toHaveBeenCalledTimes(1)
+
+      const makeBar = () => {
+        const disposed: string[] = []
+        const bar = {
+          registerTab: vi.fn((desc: { id?: string }) => () => { disposed.push(String(desc.id)) }),
+          openTab: vi.fn(),
+        }
+        return { bar, disposed }
+      }
+      const makeScope = (svc: unknown) => {
+        const cleanups: (() => void)[] = []
+        let done = false
+        const dispose = () => {
+          if (done) return
+          done = true
+          for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+        }
+        return {
+          scope: {
+            betterSidebar: svc,
+            effect: (fn: () => unknown) => {
+              const disposer = fn()
+              if (typeof disposer === 'function') cleanups.push(disposer as () => void)
+              return dispose
+            },
+          },
+          dispose,
+        }
+      }
+      const expectedIds = [
+        'dsh-brief-sidebar:board',
+        'dsh-md-echo-viewer:echo',
+        'dsh-md-memory-viewer:memory',
+      ]
+
+      // First bar rejects the board: native stays in place, bar surface not claimed.
+      const rejecting = { registerTab: vi.fn(() => { throw new Error('bar rejected') }), openTab: vi.fn() }
+      lateBar!(makeScope(rejecting).scope)
+      expect(registry.typeDisposer).not.toHaveBeenCalled()
+      expect(registry.register).toHaveBeenCalledTimes(1)
+      expect(error).toHaveBeenCalled()
+
+      // A replacement bar arrives later and accepts: handover now succeeds.
+      const bar1 = makeBar()
+      const scope1 = makeScope(bar1.bar)
+      lateBar!(scope1.scope)
+      expect(bar1.bar.registerTab).toHaveBeenCalledTimes(3)
+      expect(registry.typeDisposer).toHaveBeenCalledTimes(1)
+
+      // Direct replacement without disposing scope1 first: old tabs released before new binding.
+      const bar2 = makeBar()
+      const scope2 = makeScope(bar2.bar)
+      lateBar!(scope2.scope)
+      expect([...bar1.disposed].sort()).toEqual([...expectedIds].sort())
+      expect(bar2.bar.registerTab).toHaveBeenCalledTimes(3)
+      expect(registry.typeDisposer).toHaveBeenCalledTimes(1)
+
+      // Late cleanup of scope1 (now superseded) is a no-op for bar2.
+      scope1.dispose()
+      expect(bar2.disposed).toEqual([])
+      expect(registry.register).toHaveBeenCalledTimes(1)
+
+      // Withdrawing bar2 releases its own tabs and restores the native seat.
+      scope2.dispose()
+      expect([...bar2.disposed].sort()).toEqual([...expectedIds].sort())
+      expect(registry.register).toHaveBeenCalledTimes(2)
+    } finally {
+      error.mockRestore()
+    }
   })
 })

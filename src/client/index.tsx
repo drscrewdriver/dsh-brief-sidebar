@@ -172,18 +172,21 @@ export function apply(ctx: Context): void {
   //    registry is a host service that can publish after this apply too — an
   //    immediate `ctx.get` misses either one and stays inert forever (the
   //    0.1.2 field failure). Both arms ride the deferred optional
-  //    `ctx.inject` (the browser-cdp / configForms precedent). The host
-  //    registry usually wins the race on 0.1.5+ (it publishes before the
-  //    third-party sidebar), so the state is NOT a one-shot latch: when
-  //    better-sidebar arrives after a native seat, it HANDS OVER — the
-  //    native registration is released and the board re-seats on the bar,
-  //    which is the rail and manager the user actually sees (the 0.1.5
-  //    "invisible tab" failure was a native seat under a sidebar UI that
-  //    replaced the official rail). On a bare native host (0.1.7 farm cell)
-  //    no handover ever fires.
+  //    `ctx.inject` (the browser-cdp / configForms precedent).
+  //
+  //    better-sidebar is bound through its inject scope: every client
+  //    activation (HMR / plugin update) re-provides the service, which disposes
+  //    the old scope (releasing board + hidden viewer tabs) and re-runs the
+  //    callback with the new service. Cleanup restores the native seat that
+  //    the bar displaced, and a late cleanup of an old scope is guarded by
+  //    service identity so it can never tear down the new binding.
   let surface: 'none' | 'bar' | 'native' = 'none'
   let shadowDone = false
   let nativeDisposer: (() => void) | undefined
+  let nativeRegistry: NativeTabRegistryLike | undefined
+  let boundBar: BetterSidebarService | undefined
+  let barDisposers: (() => void)[] = []
+  let disposed = false
 
   /** Hide the official composer-band panel (reversible on unload), once. */
   const shadowDock = (): void => {
@@ -192,19 +195,135 @@ export function apply(ctx: Context): void {
     ctx.effect(() => registerTodoDockShadow(ctx) ?? NOOP, 'dsh-brief-sidebar: dock shadow')
   }
 
+  /** Release the current native seat (if any); safe to call repeatedly. */
+  const releaseNative = (): void => {
+    const release = nativeDisposer
+    nativeDisposer = undefined
+    if (typeof release !== 'function') return
+    try {
+      release()
+    } catch (error) {
+      console.error(`${LOG} native tab dispose failed`, error)
+    }
+  }
+
   /**
-   * Seat the board on better-sidebar. Returns whether the bar ACCEPTED it —
-   * a throw (or a missing method) leaves `surface` untouched so the native arm
-   * can still take over instead of the plugin believing it has a sidebar.
+   * Seat the board on the host's own sidebar. The handle is explicit and
+   * re-seatable: better-sidebar handover releases it, and the bar scope's
+   * cleanup calls this again to restore the native seat when the service is
+   * withdrawn. Only a registration that ACTUALLY took claims the surface.
    */
-  const registerOnBar = (bar: BetterSidebarService): boolean => {
-    if (surface === 'bar') return true
-    if (typeof (bar as unknown as { registerTab?: unknown }).registerTab !== 'function') {
+  const registerOnNative = (registry: NativeTabRegistryLike | undefined): void => {
+    if (disposed || registry === undefined) return
+    const previousRegistry = nativeRegistry
+    nativeRegistry = registry
+    // A bound bar owns the surface; remember the registry so cleanup can re-seat.
+    if (surface === 'bar' || boundBar !== undefined) return
+    if (surface === 'native' && nativeDisposer !== undefined) {
+      if (previousRegistry === registry) return
+      surface = 'none'
+      releaseNative()
+    }
+    if (surface !== 'none') return
+    const handle = attemptNative(registry)
+    if (!handle.registered) {
+      console.error(`${LOG} native right-sidebar seat unavailable; plugin stays inert`)
+      return
+    }
+    nativeDisposer = handle.dispose
+    surface = 'native'
+    console.info(`${LOG} surface=native`)
+    shadowDock()
+  }
+
+  /** One native attempt, never throwing (the two-stage call can throw). */
+  function attemptNative(registry: NativeTabRegistryLike | undefined): NativeBoardTabHandle {
+    try {
+      return registerNativeBoardTab(ctx, registry, { id: TAB_ID, kind: TAB_KIND, order: TAB_ORDER, t })
+    } catch (error) {
+      console.error(`${LOG} native tab failed`, error)
+      return { registered: false, dispose: NOOP }
+    }
+  }
+
+  /** Register the memory detail viewer tab (hidden, opened via openMemoryTab). */
+  const registerMemoryTab = (bar: BetterSidebarService): (() => void) => {
+    const registration = attempt('memory tab', () =>
+      (bar as unknown as { registerTab(desc: Record<string, unknown>): (() => void) | undefined }).registerTab({
+        id: 'dsh-md-memory-viewer:memory',
+        title: 'Memory',
+        description: '查看记忆条目详情',
+        hidden: true,
+        order: 200,
+        dedupeKey: (tab: { path?: string }) => tab.path ? `memory:${tab.path}` : undefined,
+        component: (props: { ctx: Context; tab?: { path?: string }; scope?: { sessionId?: string } }) => {
+          const memoryId = props.tab?.path ?? ''
+          return createElement(MemoryViewer, {
+            ctx: props.ctx,
+            memoryId,
+            scope: props.scope ?? {},
+          })
+        },
+      }),
+    )
+    return registration.dispose
+  }
+
+  /** Register the echo（回响原文）viewer tab (hidden, opened via openEchoTab). */
+  const registerEchoTab = (bar: BetterSidebarService): (() => void) => {
+    const registration = attempt('echo tab', () =>
+      (bar as unknown as { registerTab(desc: Record<string, unknown>): (() => void) | undefined }).registerTab({
+        id: ECHO_VIEWER_TAB,
+        title: 'Echo',
+        description: '查看回响条目当时的注入原文',
+        hidden: true,
+        order: 201,
+        dedupeKey: (tab: { path?: string }) => tab.path ? `echo:${tab.path}` : undefined,
+        component: (props: { ctx: Context; tab?: { path?: string }; scope?: { sessionId?: string } }) =>
+          createElement(EchoViewer, { tab: props.tab, ctx: props.ctx }),
+      }),
+    )
+    return registration.dispose
+  }
+
+  /** Release every registration made on the currently bound bar (reverse order). */
+  const releaseBar = (): void => {
+    const disposers = barDisposers.splice(0).reverse()
+    boundBar = undefined
+    for (const dispose of disposers) {
+      try {
+        dispose()
+      } catch (error) {
+        console.error(`${LOG} bar disposer failed`, error)
+      }
+    }
+  }
+
+  /** Identity-guarded cleanup for one bar scope; restores the native seat. */
+  const cleanupBarScope = (service: BetterSidebarService): void => {
+    if (boundBar !== service) return
+    releaseBar()
+    surface = 'none'
+    registerOnNative(nativeRegistry)
+  }
+
+  /**
+   * Seat the board + hidden viewer tabs on one better-sidebar service. Returns
+   * false when the board was rejected, so the native arm keeps the surface.
+   */
+  const bindBar = (service: BetterSidebarService): boolean => {
+    if (typeof (service as unknown as { registerTab?: unknown }).registerTab !== 'function') {
       console.error(`${LOG} better-sidebar has no registerTab; surface stays ${surface}`)
       return false
     }
+    if (boundBar === service) return true
+    // Direct replacement (old scope not yet cleaned): release old registrations first.
+    if (boundBar !== undefined) {
+      releaseBar()
+      surface = 'none'
+    }
     const registration = attempt('registerTab', () =>
-      bar.registerTab({
+      service.registerTab({
         id: TAB_ID,
         title: () => t('tab.title'),
         description: () => t('tab.desc'),
@@ -234,137 +353,61 @@ export function apply(ctx: Context): void {
     )
     if (!registration.ok) {
       console.error(`${LOG} better-sidebar rejected registerTab; surface stays ${surface}`)
+      // A direct replacement released the old bar and left no surface: restore native.
+      if (surface === 'none') registerOnNative(nativeRegistry)
       return false
     }
     if (surface === 'native') {
-      const release = nativeDisposer
-      nativeDisposer = undefined
-      try {
-        release?.()
-      } catch { /* a half-torn-down native seat must not block the handover */ }
+      releaseNative()
       console.info(`${LOG} surface=bar (handed over from native)`)
     } else {
       console.info(`${LOG} surface=bar`)
     }
     surface = 'bar'
+    boundBar = service
+    barDisposers = [registration.dispose, registerMemoryTab(service), registerEchoTab(service)]
     shadowDock()
-    // The disposer rides the effect so unload revokes the seat like it always did.
-    ctx.effect(() => registration.dispose, 'dsh-brief-sidebar: tab')
     return true
   }
 
-  /**
-   * Seat the board on the host's own sidebar. Only a registration that
-   * ACTUALLY took claims the surface; a host without the services (or one that
-   * rejects the definition) leaves `surface` at 'none' — the plugin then stays
-   * sidebar-inert and the official panel keeps rendering, which is the ≤0.1.2
-   * behaviour we want rather than an entry that opens nothing.
-   */
-  const registerOnNative = (registry: NativeTabRegistryLike | undefined): void => {
-    if (surface !== 'none') return
-    const handle = attemptNative(registry)
-    if (!handle.registered) {
-      console.error(`${LOG} native right-sidebar seat unavailable; plugin stays inert`)
-      return
-    }
-    nativeDisposer = handle.dispose
-    surface = 'native'
-    console.info(`${LOG} surface=native`)
-    shadowDock()
-    ctx.effect(
-      () => () => {
-        nativeDisposer = undefined
-      },
-      'dsh-brief-sidebar: native tab',
-    )
-  }
-
-  /** One native attempt, never throwing (the two-stage call can throw). */
-  function attemptNative(registry: NativeTabRegistryLike | undefined): NativeBoardTabHandle {
+  // The open channel reads the CURRENT binding through this stable closure, so
+  // tabs opened after a bar replacement go to the new service and a withdrawn
+  // service is simply a no-op (never a stale reference).
+  setOpenTab((seed) => {
+    const service = boundBar
+    if (service === undefined) return
+    const open = (service as unknown as { openTab?: (s: typeof seed) => void }).openTab
+    if (typeof open !== 'function') return
     try {
-      return registerNativeBoardTab(ctx, registry, { id: TAB_ID, kind: TAB_KIND, order: TAB_ORDER, t })
-    } catch (error) {
-      console.error(`${LOG} native tab failed`, error)
-      return { registered: false, dispose: NOOP }
-    }
-  }
-
-  /** Register the memory detail viewer tab (hidden, opened via openMemoryTab). */
-  const registerMemoryTab = (bar: BetterSidebarService): void => {
-    try {
-      ;(bar as unknown as { registerTab(desc: Record<string, unknown>): unknown }).registerTab({
-        id: 'dsh-md-memory-viewer:memory',
-        title: 'Memory',
-        description: '查看记忆条目详情',
-        hidden: true,
-        order: 200,
-        dedupeKey: (tab: { path?: string }) => tab.path ? `memory:${tab.path}` : undefined,
-        component: (props: { ctx: Context; tab?: { path?: string }; scope?: { sessionId?: string } }) => {
-          const memoryId = props.tab?.path ?? ''
-          return createElement(MemoryViewer, {
-            ctx: props.ctx,
-            memoryId,
-            scope: props.scope ?? {},
-          })
-        },
-      })
-    } catch { /* already registered or service busy */ }
-  }
-
-  /** Register the echo（回响原文）viewer tab (hidden, opened via openEchoTab). */
-  const registerEchoTab = (bar: BetterSidebarService): void => {
-    try {
-      ;(bar as unknown as { registerTab(desc: Record<string, unknown>): unknown }).registerTab({
-        id: ECHO_VIEWER_TAB,
-        title: 'Echo',
-        description: '查看回响条目当时的注入原文',
-        hidden: true,
-        order: 201,
-        dedupeKey: (tab: { path?: string }) => tab.path ? `echo:${tab.path}` : undefined,
-        component: (props: { ctx: Context; tab?: { path?: string }; scope?: { sessionId?: string } }) =>
-          createElement(EchoViewer, { tab: props.tab, ctx: props.ctx }),
-      })
-    } catch { /* already registered or service busy */ }
-  }
-
-  // Arm 1: better-sidebar, immediate read first (the common case where the
-  // sidebar started before us), deferred retry otherwise.
-  let bar: BetterSidebarService | undefined
-  try {
-    bar = ctx.get('betterSidebar')
-  } catch {
-    bar = undefined
-  }
-  /** Wire the bar's extra tabs and its open channel; each arm may fail alone. */
-  const adoptBar = (service: BetterSidebarService): void => {
-    // 1) the board itself; a rejection here must NOT claim the surface.
-    registerOnBar(service)
-    try {
-      setOpenTab((seed) => service.openTab(seed))
+      open.call(service, seed)
     } catch (error) {
       console.error(`${LOG} openTab wiring failed`, error)
     }
-    try {
-      registerMemoryTab(service)
-    } catch (error) {
-      console.error(`${LOG} memory tab failed`, error)
-    }
-    try {
-      registerEchoTab(service)
-    } catch (error) {
-      console.error(`${LOG} echo tab failed`, error)
-    }
-  }
+  })
 
-  if (bar !== undefined) {
-    adoptBar(bar)
-  } else {
-    ;(ctx as unknown as {
-      inject: (deps: string[], cb: (scope: { betterSidebar?: BetterSidebarService }) => void) => void
-    }).inject(['betterSidebar'], (scope) => {
-      if (scope.betterSidebar !== undefined) adoptBar(scope.betterSidebar)
-    })
-  }
+  // Arm 1: better-sidebar, always through the inject scope. It fires immediately
+  // when the service already exists and again on every replacement; the scope
+  // disposal disposes the registrations and restores native.
+  ;(ctx as unknown as {
+    inject: (
+      deps: string[],
+      cb: (scope: {
+        betterSidebar?: BetterSidebarService
+        get?: (name: string) => unknown
+        effect?: (fn: () => unknown, label?: string) => unknown
+      }) => unknown,
+    ) => void
+  }).inject(['betterSidebar'], (scope) => {
+    const service = (scope.betterSidebar ??
+      (typeof scope.get === 'function' ? scope.get('betterSidebar') : undefined)) as BetterSidebarService | undefined
+    if (service === undefined) return
+    if (!bindBar(service)) return
+    const cleanup = (): void => cleanupBarScope(service)
+    if (typeof scope.effect === 'function') {
+      scope.effect(() => cleanup, 'dsh-brief-sidebar: bar binding')
+    }
+    return cleanup
+  })
 
   // Arm 2: the host's own tab registry (0.1.5+). Never fires on ≤0.1.2. The
   // registry is read from the INJECTED scope — a root ctx.get of this
@@ -375,6 +418,16 @@ export function apply(ctx: Context): void {
     registerOnNative(scope.sidebarRightTabs)
   })
 
+  // Root unload cleanup: release whichever surface is live (bar or native).
+  ctx.effect(
+    () => () => {
+      disposed = true
+      releaseBar()
+      surface = 'none'
+      releaseNative()
+    },
+    'dsh-brief-sidebar: surface cleanup',
+  )
   // 5. The settings cards (see the module doc): ONE component + ONE inject
   //    factory at TWO seats. The entry ids follow the family convention —
   //    `dsh-family.tab` contributors key by short id (session-guard →
@@ -466,8 +519,8 @@ export function apply(ctx: Context): void {
     }
     console.info(`${LOG} env ${JSON.stringify({
       locale: locale !== undefined,
-      barAtApply: bar !== undefined,
-      nativeTabsAtApply,
+      barAtApply: boundBar !== undefined,
+      nativeTabsAtApply: nativeTabsAtApply || nativeRegistry !== undefined,
     })}`)
   } catch { /* console may be absent in a stripped host */ }
 }
