@@ -1,5 +1,12 @@
 # Changelog — dsh-brief-sidebar
 
+## 0.9.90 (2026-12-26)
+
+**修复：betterSidebar 服务替换后简报侧栏页签重绑。**
+
+- `src/client/index.tsx`：侧栏页签改经 `ctx.inject` 作用域注册；betterSidebar 缺席时退回 native 页签，到达或替换为新服务时重绑，并接管隐藏 memory/echo 页签；服务撤回时恢复 native、旧作用域清理不误删新注册。
+- 测试：新增 `tests/native-sidebar.spec.ts`，覆盖替换后重绑且撤回恢复 native、bar 拒绝注册后重试、新服务直接到达时交换绑定。
+
 ## 0.9.89 (2026-12-18)
 
 **bundle 列表磁贴图标改为「B2 书签简报」：文书 + 琥珀书签带，固定色底板。**
