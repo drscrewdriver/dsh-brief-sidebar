@@ -1,6 +1,8 @@
 # Changelog — dsh-brief-sidebar
 
-## 0.9.91-rc.1 (2026-12-27)
+## 0.9.91 (2026-12-27)
+
+**正式版**：与 `0.9.91-rc.1` 同构建转正（代码一致，经 rc 通道验证）。
 
 - **DSH 0.4.0 适配（rc 预发布）**：`engines.dsh` 与 `@deepseek-ai/dsh-*` peer 上界抬到 `<0.5.0-0`；scripts/hosts.mjs 单源同步，purity 测试同步。
 
